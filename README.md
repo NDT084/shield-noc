@@ -126,6 +126,21 @@ Ensuite, à chaque incident (`inject dns-down` puis une alerte dans la console),
 arrive dans Telegram quelques secondes après la fin de l'enquête. L'API est interrogée toutes
 les 5 secondes (`TELEGRAM_INTERVALLE_S` dans `.env` pour changer).
 
+### Signaler une panne depuis Telegram, en français ou en wolof
+
+Un employé écrit son problème au bot, par exemple « Sit bi ubbikuwul » ou « le site ne s'ouvre
+plus », puis confirme avec le bouton. L'agent enquête, le technicien reçoit la cause en français
+avec les boutons, et l'employé reçoit une réponse simple en wolof et en français.
+`/panne <message>` envoie l'alerte sans confirmation.
+
+- Peuvent signaler : le chat du technicien et ceux de `TELEGRAM_CHATS_EMPLOYES` dans `.env`.
+  Un employé peut signaler, jamais valider.
+- Un seul signalement à la fois par chat, pour garder le quota gratuit.
+- Le modèle comprend le wolof, mais pas parfaitement : le message d'origine est toujours affiché
+  au technicien à côté de ce que l'agent a compris. Les réponses en wolof sont des phrases fixes.
+- Après un redémarrage du bot, l'employé d'un signalement en cours n'est plus prévenu ; le
+  technicien, si.
+
 À savoir :
 
 - Seul le chat de `TELEGRAM_CHAT_ID` peut valider ou refuser. Le bot est public, n'importe
