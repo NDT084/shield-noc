@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Remise en état du labo SHIELD
+source /usr/local/bin/_common.sh
+
+restore_container() {
+  local cible="${1:-target-web}"; verifier_cible "$cible"
+  docker start "$cible" >/dev/null
+  log "RESTORE container-down : $cible démarré"
+}
+restore_dns() {
+  docker exec target-dns /usr/local/bin/start-dnsmasq >/dev/null
+  log "RESTORE dns-down : dnsmasq relancé"
+}
+restore_port() {
+  local cible="${1:-target-web}" port="${2:-80}"
+  verifier_cible "$cible"; verifier_entier "$port"
+  local n=0
+  while ipt "$cible" -D INPUT -p tcp --dport "$port" -j DROP >/dev/null 2>&1; do n=$((n+1)); done
+  log "RESTORE port-drop : $n règle(s) DROP tcp/$port retirée(s) sur $cible"
+}
+restore_netem() {
+  local cible="${1:-target-web}"; verifier_cible "$cible"
+  docker exec "$cible" tc qdisc del dev eth0 root >/dev/null 2>&1 || true
+  log "RESTORE netem : file d'attente par défaut remise sur $cible"
+}
+
+panne="${1:-}"; shift || true
+case "$panne" in
+  container-down|web-down) restore_container "${1:-target-web}" ;;
+  dns-down) restore_dns ;;
+  port-drop) restore_port "${1:-target-web}" "${2:-80}" ;;
+  netem) restore_netem "${1:-target-web}" ;;
+  all)
+    for c in "${CIBLES_AUTORISEES[@]}"; do en_cours "$c" || restore_container "$c"; done
+    restore_dns
+    for c in "${CIBLES_AUTORISEES[@]}"; do
+      restore_netem "$c"
+      for p in $(ipt "$c" -S INPUT 2>/dev/null | sed -n 's/.*--dport \([0-9]*\) -j DROP.*/\1/p' | sort -u); do
+        restore_port "$c" "$p"
+      done
+    done
+    ;;
+  *) echo "Usage : restore <container-down|dns-down|port-drop|netem|all> [options]" >&2; exit 2 ;;
+esac

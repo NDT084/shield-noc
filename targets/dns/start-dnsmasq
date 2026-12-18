@@ -1,0 +1,8 @@
+#!/bin/sh
+# Démarre dnsmasq s'il ne tourne pas déjà (utilisé au démarrage et par la remise en état)
+mkdir -p /var/log/shield
+if pidof dnsmasq >/dev/null 2>&1; then
+  echo "dnsmasq tourne déjà"
+else
+  dnsmasq --conf-file=/etc/dnsmasq.d/lab.conf && echo "dnsmasq démarré"
+fi

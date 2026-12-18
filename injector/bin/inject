@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# Injection des pannes du labo SHIELD
+source /usr/local/bin/_common.sh
+
+usage() {
+  cat <<USAGE
+Usage : inject <panne> [options]
+  container-down [cible]            arrête le conteneur (défaut target-web)   alias : web-down
+  dns-down                          arrête dnsmasq dans target-dns
+  port-drop [cible] [port]          iptables DROP sur un port TCP (défaut target-web 80)
+  netem [cible] [delai] [perte]     latence et perte (défaut target-web 300ms 20%)
+Remise en état : restore <panne> [options]   |   état : lab-status
+USAGE
+}
+
+panne="${1:-}"; shift || true
+case "$panne" in
+  container-down|web-down)
+    cible="${1:-target-web}"; verifier_cible "$cible"
+    docker stop -t 2 "$cible" >/dev/null
+    log "PANNE container-down : $cible arrêté"
+    ;;
+  dns-down)
+    docker exec target-dns pkill dnsmasq || true
+    log "PANNE dns-down : dnsmasq arrêté dans target-dns"
+    ;;
+  port-drop)
+    cible="${1:-target-web}"; port="${2:-80}"
+    verifier_cible "$cible"; verifier_entier "$port"
+    ipt "$cible" -I INPUT -p tcp --dport "$port" -j DROP
+    log "PANNE port-drop : DROP tcp/$port sur $cible"
+    ;;
+  netem)
+    cible="${1:-target-web}"; delai="${2:-300ms}"; perte="${3:-20%}"
+    verifier_cible "$cible"; verifier_duree "$delai"; verifier_pourcent "$perte"
+    docker exec "$cible" tc qdisc replace dev eth0 root netem delay "$delai" loss "$perte"
+    log "PANNE netem : $cible delay $delai loss $perte"
+    ;;
+  -h|--help|help|"") usage ;;
+  *) echo "Panne inconnue : $panne" >&2; usage; exit 2 ;;
+esac

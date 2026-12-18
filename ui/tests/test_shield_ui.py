@@ -1,0 +1,106 @@
+import requests
+
+import shield_ui as ui
+from tests.conftest import DIAGNOSTIC, incident_dns
+
+
+def test_analyser_diagnostic():
+    d = ui.analyser_diagnostic(DIAGNOSTIC)
+    assert d["cause"] == "le service dnsmasq ne répond plus sur target-dns"
+    assert d["preuves"].startswith("ping target-dns OK")
+    assert "ping target-web" in d["eliminees"]
+    assert d["correction"].startswith("redemarrer_dnsmasq")
+
+
+def test_analyser_diagnostic_hors_format():
+    assert ui.analyser_diagnostic("Tout va bien.") == {"cause": "Tout va bien."}
+    assert ui.analyser_diagnostic(None) == {}
+    # Variante Markdown que peut produire un vrai modèle
+    d = ui.analyser_diagnostic("Analyse.\n**CAUSE PROBABLE** : port filtré\n**PREUVES** : scan")
+    assert d["cause"] == "port filtré" and d["preuves"] == "scan"
+
+
+def test_chronologie_associe_les_appels():
+    els = ui.chronologie(incident_dns())
+    outils = [e for e in els if e["type"] == "appel_outil"]
+    assert [e["outil"] for e in outils] == ["ping", "dns_lookup"]
+    assert outils[0]["arguments"] == "host=target-web, count=4"
+    assert ui.resume_appel(outils[0]["appel"]) == \
+        "joignable, 4/4 reçus, perte 0 %, 0,07 ms en moyenne"
+    assert ui.resume_appel(outils[1]["appel"]) == "résolution en échec : connection refused"
+    assert els[0]["heure"] == "10:04:12"
+
+
+def test_chronologie_sans_doublon_de_conclusion():
+    inc = incident_dns()
+    inc["etapes"].insert(-1, {"horodatage": "2026-12-19T10:04:15+00:00", "type": "raisonnement",
+                              "contenu": DIAGNOSTIC})
+    types = [e["type"] for e in ui.chronologie(inc)]
+    assert types.count("raisonnement") == 2 and types[-1] == "conclusion"
+
+
+def test_resume_autres_outils():
+    import json
+    scan = {"outil": "scan_ports", "succes": 1,
+            "sortie": json.dumps({"ports": [{"port": 80, "etat": "filtre", "duree_ms": 2000}]})}
+    assert ui.resume_appel(scan) == "port 80 filtre"
+    erreur = {"outil": "ping", "succes": 0, "sortie": json.dumps({"erreur": "arguments refusés"})}
+    assert ui.resume_appel(erreur) == "erreur : arguments refusés"
+    tronquee = {"outil": "lire_logs", "succes": 1, "sortie": '{"lignes": ["a", "b'}
+    assert ui.resume_appel(tronquee) == "sortie tronquée"
+
+
+def test_libelles_et_statistiques():
+    assert ui.libelle_incident("attente_validation") == ("À valider", "orange")
+    assert ui.libelle_incident("inconnu_x")[0] == "inconnu_x"
+    assert ui.libelle_action("supprimer_netem").startswith("Supprimer la latence")
+    s = ui.statistiques([{"statut": "resolu", "duree_s": 2.0},
+                         {"statut": "attente_validation", "duree_s": 4.0},
+                         {"statut": "en_cours", "duree_s": None}])
+    assert s == {"total": 3, "a_valider": 1, "resolus": 1, "en_cours": 1, "duree_moyenne": 3.0}
+    assert ui.correction_en_attente(incident_dns())["id"] == 3
+
+
+class _Reponse:
+    def __init__(self, code, data):
+        self.status_code, self._data = code, data
+        self.text = str(data)
+
+    def json(self):
+        return self._data
+
+
+def test_api_erreurs_lisibles(monkeypatch):
+    api = ui.Api("http://agent:8000")
+
+    def hors_ligne(*a, **k):
+        raise requests.ConnectionError("refus")
+
+    monkeypatch.setattr(api.session, "request", hors_ligne)
+    try:
+        api.incidents()
+        raise AssertionError("ApiErreur attendue")
+    except ui.ApiErreur as exc:
+        assert "ne répond pas sur http://agent:8000" in str(exc)
+
+    monkeypatch.setattr(api.session, "request", lambda *a, **k: _Reponse(
+        409, {"detail": "correction déjà traitée (statut : resolue)"}))
+    try:
+        api.valider(3, "technicien")
+        raise AssertionError("ApiErreur attendue")
+    except ui.ApiErreur as exc:
+        assert str(exc) == "correction déjà traitée (statut : resolue)"
+
+
+def test_api_alerte(monkeypatch):
+    api = ui.Api("http://agent:8000")
+    vus = []
+
+    def requete(methode, url, timeout, **k):
+        vus.append((methode, url, k.get("json")))
+        return _Reponse(202, {"incident_id": 12, "statut": "en_cours"})
+
+    monkeypatch.setattr(api.session, "request", requete)
+    assert api.alerte("Le site ne répond plus", "utilisateur") == 12
+    assert vus == [("POST", "http://agent:8000/alertes",
+                    {"message": "Le site ne répond plus", "source": "utilisateur"})]

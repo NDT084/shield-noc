@@ -1,0 +1,290 @@
+# SHIELD : Smart Helpdesk for Incidents, Events, Logs & Diagnostics
+
+Agent IA de diagnostic réseau du hackathon ISI 2026 (équipe Agentic Squad).
+**Autonome pour comprendre, prudent pour agir** : l'agent enquête seul avec des outils
+en lecture seule, propose une correction, et n'agit qu'après la validation d'un humain.
+
+Le dépôt contient le labo Docker, l'injecteur des 4 pannes, l'agent (API FastAPI,
+boucle de tool calling, 5 outils + `proposer_correction`, journal SQLite, rapport Markdown)
+la console Streamlit (`ui/`) et le bot Telegram (`telegram-bot/`).
+
+## Arborescence
+
+```
+shield-noc/
+├── docker-compose.yml     labo + agent, réseau labnet 172.20.0.0/24
+├── .env.example           à copier en .env (jamais commité)
+├── agent/                 FastAPI, boucle de tool calling, outils, SQLite, tests pytest
+├── injector/              scripts inject / restore / lab-status + serveur de remise en état
+├── targets/web            Nginx (target-web, 172.20.0.10)
+├── targets/dns            dnsmasq (target-dns, 172.20.0.53, zone lab.local)
+├── scripts/e2e.sh         test de bout en bout des 4 pannes
+├── ui/                  SHIELD Console (Streamlit), http://localhost:8501
+├── telegram-bot/        bot Telegram : incidents avec boutons Valider et Refuser
+├── tests/                 jeu de 15 à 20 cas (rédigé à part)
+└── data/                  exports SQLite et rapports
+```
+
+| Conteneur | IP | Rôle | Droits |
+|---|---|---|---|
+| target-web | 172.20.0.10 | Nginx, `web.lab.local`, port 80 | NET_ADMIN (pour les pannes iptables / tc) |
+| target-dns | 172.20.0.53 | dnsmasq, zone `lab.local` | NET_ADMIN |
+| shield-injector | 172.20.0.200 | injecte et répare les pannes | socket Docker (labo uniquement) |
+| shield-agent | 172.20.0.100 | API sur http://localhost:8000 | aucune capacité Linux, utilisateur non root, pas de socket Docker |
+| shield-console | 172.20.0.150 | console sur http://localhost:8501 | aucune capacité Linux, utilisateur non root, parle seulement à l'API |
+| shield-telegram | 172.20.0.160 | bot Telegram (facultatif) | aucune capacité Linux, utilisateur non root, parle seulement à l'API et à Telegram |
+
+## Démarrer
+
+Prérequis : Docker et Docker Compose v2.24 ou plus récent. Sous Windows : Docker Desktop
+avec WSL 2. Le premier `build` a besoin d'Internet (images et paquets).
+
+```bash
+cp .env.example .env          # PowerShell : Copy-Item .env.example .env
+# Facultatif : mettre GROQ_API_KEY (gratuit) ou ANTHROPIC_API_KEY dans .env.
+# Sans clé, l'agent tourne en mode simulation.
+docker compose up -d --build
+docker compose ps
+```
+
+Puis ouvrir la console : **http://localhost:8501**. La documentation interactive de l'API
+reste sur http://localhost:8000/docs.
+
+## SHIELD Console
+
+La console sert à suivre les incidents en direct et à valider les corrections. Elle se
+rafraîchit toutes les 2 secondes.
+
+- **À gauche :** les incidents, du plus récent au plus ancien, avec leur statut
+  (Enquête en cours, À valider, Résolu, Échec…). La console suit le plus récent tant qu'on
+  n'en choisit pas un autre.
+- **À droite :** l'alerte, la durée du diagnostic, le nombre d'appels d'outils, la cause
+  probable avec ses preuves, la correction proposée avec les boutons **Valider et exécuter**
+  et **Refuser**, puis chaque étape du raisonnement de l'agent avec l'outil appelé, ses
+  arguments, son résultat et sa sortie complète. Le rapport Markdown se télécharge en bas.
+- **Menu de gauche :** déclencher une alerte (4 messages prêts pour la démo ou un message
+  libre), le nom de la personne qui valide, le mode projection (texte plus grand) et les
+  commandes pour injecter ou réparer une panne.
+
+La console ne peut pas créer de panne : elle n'a ni le socket Docker ni le jeton de
+correction. Une démo se déroule donc ainsi :
+
+1. Dans un terminal : `docker compose exec injector inject dns-down`.
+2. Dans la console : choisir « Problème DNS » et cliquer sur **Envoyer l'alerte**.
+3. Suivre l'enquête en direct, puis cliquer sur **Valider et exécuter** : la correction
+   passe par l'injecteur et un re-test confirme que la panne a disparu.
+
+Pour lancer la console hors Docker, contre une API déjà démarrée :
+
+```bash
+cd ui
+pip install -r requirements.txt
+streamlit run app.py          # SHIELD_API_URL=http://localhost:8000 par défaut
+```
+
+## Bot Telegram
+
+Le bot **@shield_noc_isi2026_bot** envoie chaque incident terminé dans un chat Telegram :
+l'alerte, la cause probable, les preuves et la correction proposée, avec deux boutons
+**Valider** et **Refuser**. Un clic appelle l'API de l'agent (`/corrections/{id}/valider`
+ou `/refuser`), comme la console, puis le message se met à jour avec le résultat du re-test.
+Une correction décidée dans la console met aussi le message à jour, et les boutons
+disparaissent.
+
+Le jeton du bot ne va jamais dans le dépôt : il reste dans `.env` sur ta machine, et le bot
+le masque dans ses logs.
+
+1. Ouvrir `.env` (copié depuis `.env.example`) et coller le jeton donné par BotFather, sans
+   espace ni guillemets :
+
+   ```
+   TELEGRAM_BOT_TOKEN=le-jeton-donné-par-BotFather
+   ```
+
+2. Lancer le bot : `docker compose up -d --build telegram`.
+3. Dans Telegram, ouvrir **@shield_noc_isi2026_bot** et envoyer `/start`. Le bot répond avec
+   l'identifiant du chat, par exemple `TELEGRAM_CHAT_ID=123456789`. Pour un groupe, ajouter
+   le bot au groupe et envoyer `/start` dans le groupe (l'identifiant commence alors par `-`).
+4. Mettre cette ligne dans `.env`, puis relancer : `docker compose up -d telegram`.
+5. Vérifier : `docker compose logs -f telegram` doit afficher « Incidents envoyés au chat … ».
+   Dans Telegram, `/etat` montre l'état de l'API et les 5 derniers incidents.
+
+Ensuite, à chaque incident (`inject dns-down` puis une alerte dans la console), le message
+arrive dans Telegram quelques secondes après la fin de l'enquête. L'API est interrogée toutes
+les 5 secondes (`TELEGRAM_INTERVALLE_S` dans `.env` pour changer).
+
+À savoir :
+
+- Seul le chat de `TELEGRAM_CHAT_ID` peut valider ou refuser. Le bot est public, n'importe
+  qui peut lui écrire, mais un clic venu d'un autre chat est refusé.
+- Le nom de la personne qui clique est enregistré comme décideur, par exemple
+  « Daniel (Telegram) ».
+- Au démarrage, le bot n'envoie pas l'historique : seulement les corrections encore en attente.
+- Sans jeton, ou avec un `TELEGRAM_CHAT_ID` qui n'est pas un nombre, le bot écrit pourquoi dans
+  ses logs et s'arrête sans redémarrer en boucle. Le labo et la console marchent sans lui.
+- Le bot a besoin d'Internet pour joindre Telegram. Sans connexion, il réessaie tout seul ;
+  la console reste le moyen de valider hors ligne.
+
+Pour lancer le bot hors Docker, contre une API déjà démarrée :
+
+```bash
+cd telegram-bot
+pip install -r requirements.txt
+TELEGRAM_BOT_TOKEN=... TELEGRAM_CHAT_ID=... python bot.py   # SHIELD_API_URL=http://localhost:8000 par défaut
+```
+
+## Les 4 pannes
+
+Toutes les commandes passent par le conteneur injecteur, donc elles marchent pareil sous
+Windows, macOS et Linux.
+
+| Panne | Injecter | Remettre en état | Ce que l'agent doit conclure |
+|---|---|---|---|
+| Hôte injoignable | `docker compose exec injector inject container-down` | `docker compose exec injector restore container-down` | ping KO : conteneur arrêté |
+| DNS défaillant | `docker compose exec injector inject dns-down` | `docker compose exec injector restore dns-down` | IP joignable, résolution KO |
+| Port 80 filtré | `docker compose exec injector inject port-drop` | `docker compose exec injector restore port-drop` | ping OK, port 80 filtré |
+| Latence et perte | `docker compose exec injector inject netem` | `docker compose exec injector restore netem` | ping lent avec pertes |
+
+Variantes pour le jeu de test (cible, port, délai et perte) :
+
+```bash
+docker compose exec injector inject container-down target-dns
+docker compose exec injector inject port-drop target-web 8080
+docker compose exec injector inject netem target-web 500ms 10%
+docker compose exec injector lab-status      # état actuel du labo
+docker compose exec injector restore all     # tout remettre en état
+```
+
+Les cibles autorisées sont uniquement `target-web` et `target-dns`.
+
+## Lancer un diagnostic
+
+```bash
+curl -X POST "http://localhost:8000/alertes?attendre=true" \
+     -H "Content-Type: application/json" \
+     -d '{"message": "Le site web.lab.local ne repond plus", "source": "utilisateur"}'
+```
+
+PowerShell :
+
+```powershell
+Invoke-RestMethod -Method Post -Uri "http://localhost:8000/alertes?attendre=true" `
+  -ContentType "application/json" `
+  -Body '{"message": "Le site web.lab.local ne repond plus", "source": "utilisateur"}'
+```
+
+Sans `attendre=true`, la réponse arrive tout de suite avec `incident_id` et l'enquête se
+poursuit en tâche de fond : c'est ce que la console utilise pour l'affichage en direct.
+
+| Route | Rôle |
+|---|---|
+| `POST /alertes` | reçoit une alerte (`utilisateur` ou `api`) et lance l'enquête |
+| `GET /incidents`, `GET /incidents/{id}` | incident, étapes de raisonnement, appels d'outils, corrections |
+| `POST /corrections/{id}/valider` | validation humaine : exécute la correction puis lance un re-test |
+| `POST /corrections/{id}/refuser` | refus humain, rien n'est exécuté |
+| `GET /incidents/{id}/rapport` | rapport d'incident en Markdown |
+| `GET /sante` | état de l'API et moteur utilisé |
+
+Valider une correction :
+
+```bash
+curl -X POST http://localhost:8000/corrections/1/valider \
+     -H "Content-Type: application/json" -d '{"decide_par": "technicien"}'
+```
+
+## Test de bout en bout
+
+```bash
+bash scripts/e2e.sh        # Windows : dans Git Bash ou WSL
+```
+
+Pour chaque panne : remise à zéro, injection, alerte, diagnostic, validation, re-test.
+Le script affiche la durée du diagnostic et le nombre d'appels d'outils de chaque cas.
+
+## Moteur : Groq, Claude ou simulation
+
+- `SHIELD_LLM=auto` (défaut) : Groq si `GROQ_API_KEY` est remplie, sinon Claude si
+  `ANTHROPIC_API_KEY` est remplie, sinon simulation. Groq passe en premier parce qu'il est
+  gratuit ; pour utiliser Claude alors que les deux clés sont là, mettre `SHIELD_LLM=anthropic`.
+- `SHIELD_LLM=groq` : modèle ouvert hébergé par Groq, offre gratuite. Modèle par défaut
+  `openai/gpt-oss-120b`, réglable avec `SHIELD_GROQ_MODEL` (`openai/gpt-oss-20b` est plus
+  léger). L'API de Groq est compatible OpenAI ; l'agent l'appelle sans bibliothèque en plus.
+- `SHIELD_LLM=anthropic` : Claude. `SHIELD_MODEL` (défaut `claude-opus-5-5`) et
+  `SHIELD_EFFORT` (défaut `low`) se règlent dans `.env`. Le repli côté serveur
+  (`fallbacks: "default"`) est activé : si le modèle décline une requête, l'API la rejoue sur
+  un modèle de repli dans le même appel.
+- `SHIELD_LLM=simulation` : moteur déterministe hors ligne qui suit la même méthode de bas en
+  haut avec les vrais outils. Il sert aux tests sans clé, à la démo de secours si Internet
+  lâche, et de point de comparaison pour les mesures.
+- `SHIELD_TIME_BUDGET_S` (60 s) et `SHIELD_MAX_TOOL_CALLS` (15) plafonnent l'enquête.
+  `SHIELD_EFFORT` sert aussi à Groq (`low`, `medium` ou `high`).
+
+### Limites de l'offre gratuite de Groq
+
+La documentation de Groq (page Rate Limits, consultée le 16/12/2026) indique pour
+`openai/gpt-oss-120b` environ 10 requêtes par minute, 100 requêtes par jour et 8 000 jetons
+par minute. Les limites exactes du compte sont sur https://console.groq.com/settings/limits.
+
+- Un diagnostic fait un appel au modèle par étape, soit 4 à 7 requêtes : compter une
+  quinzaine de diagnostics par jour.
+- Pour rester sous la limite de jetons par minute, l'agent envoie à Groq les résultats
+  d'outils sans la sortie brute des commandes (l'analyse suffit), tronqués à 1 500 caractères,
+  et plafonne la réponse à 2 048 jetons.
+- Si Groq répond « trop de requêtes » (429) avec une attente de 30 s au plus, l'agent attend
+  puis réessaie. Au-delà, l'incident passe en échec avec un message clair : « limite gratuite
+  de Groq atteinte… ». `.env.example` met `SHIELD_TIME_BUDGET_S=120` pour laisser le temps de ces attentes.
+- Les attentes comptent dans la durée du diagnostic : pour les mesures, espacer les cas
+  d'une minute environ, et noter le moteur utilisé (il apparaît dans chaque incident).
+
+Après un changement de `.env` : `docker compose up -d agent-api`.
+
+## Garde-fous
+
+- Outils en liste blanche (`ping`, `traceroute`, `dig` ; `scan_ports` est écrit en Python),
+  jamais de shell, `subprocess` sans `shell=True`, timeout et sortie tronquée.
+- Arguments validés par Pydantic : cibles limitées à 172.20.0.0/24 et aux noms du labo,
+  4 paquets au plus, 10 ports précis au plus, 100 lignes de logs au plus, serveur DNS fixe.
+- `proposer_correction` enregistre une proposition et n'exécute rien. Une correction validée
+  passe par un catalogue fermé de 4 actions côté injecteur, protégé par un jeton (`FIX_TOKEN`).
+  L'injecteur n'expose aucune route pour injecter une panne.
+- Les sorties d'outils et les logs sont encadrés comme données non fiables dans le prompt.
+- Chaque appel d'outil est journalisé dans SQLite (horodatage, arguments, sortie tronquée, durée).
+- Aucune clé dans le dépôt : `.env` est ignoré par Git.
+
+Le socket Docker monté dans l'injecteur donne le contrôle de Docker sur la machine hôte :
+c'est acceptable pour un labo de démonstration, pas pour un réseau réel.
+
+## Tests unitaires
+
+```bash
+docker compose exec agent-api pytest -q
+docker compose exec ui pytest
+docker compose run --rm telegram pytest
+```
+
+70 tests : validation des arguments, refus des cibles hors labo, analyse des sorties de
+ping et dig, lecture des logs, boucle complète sur les 4 pannes avec le moteur simulé,
+API (alerte, validation, double validation refusée, refus, rapport), et fournisseur Groq
+sans réseau (choix du moteur, traduction des messages et des outils, attente sur 429,
+erreurs en français, boucle complète avec un faux Groq).
+Côté console, 12 tests : lecture du diagnostic, chronologie des outils, messages d'erreur de
+l'API, et la page elle-même avec une fausse API (affichage, Valider, Envoyer l'alerte).
+Côté bot Telegram, 26 tests sans réseau, avec une fausse API et un faux Telegram : message
+d'incident, boutons, pas de doublon, valider, refuser, double clic, clic d'un autre chat
+refusé, API injoignable, `/start`, démarrage sans jeton, jeton masqué dans les logs.
+
+## Données et rapports
+
+La base SQLite vit dans le volume `shield-data`. Pour la copier dans `data/` :
+
+```bash
+docker compose cp agent-api:/app/data/shield.db ./data/shield.db
+curl http://localhost:8000/incidents/1/rapport > data/rapport-1.md
+```
+
+## Avant la soutenance
+
+- Faire un `docker compose build` avec Internet la veille : les images restent en cache.
+- Lancer `bash scripts/e2e.sh` sur la machine de démo, en particulier sous Windows.
+- Garder `SHIELD_LLM=simulation` prêt en secours si la connexion tombe ou si la limite
+  gratuite de Groq est atteinte.

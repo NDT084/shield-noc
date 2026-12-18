@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Affiche l'état des pannes du labo
+source /usr/local/bin/_common.sh
+for c in "${CIBLES_AUTORISEES[@]}"; do
+  if en_cours "$c"; then
+    echo "$c : en marche"
+    drops=$(ipt "$c" -S INPUT 2>/dev/null | grep -- '-j DROP' || true)
+    [[ -n "$drops" ]] && echo "  filtrage : $drops"
+    q=$(docker exec "$c" tc qdisc show dev eth0 2>/dev/null | grep netem || true)
+    [[ -n "$q" ]] && echo "  netem : $q"
+  else
+    echo "$c : ARRÊTÉ"
+  fi
+done
+if en_cours target-dns; then
+  docker exec target-dns pidof dnsmasq >/dev/null 2>&1 && echo "dnsmasq : en marche" || echo "dnsmasq : ARRÊTÉ"
+fi

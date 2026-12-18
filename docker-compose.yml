@@ -1,0 +1,133 @@
+# SHIELD : labo Docker + agent de diagnostic
+# Lancement : docker compose up -d --build
+name: shield
+
+networks:
+  labnet:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/24
+          gateway: 172.20.0.1
+
+volumes:
+  lab-logs:      # logs partagés des cibles (lus en lecture seule par l'agent)
+  shield-data:   # base SQLite et rapports de l'agent
+
+services:
+  # --- Cibles du labo -------------------------------------------------------
+  target-web:
+    build: ./targets/web
+    container_name: target-web
+    hostname: target-web
+    cap_add: [NET_ADMIN]          # pour iptables / tc posés par l'injecteur
+    networks:
+      labnet:
+        ipv4_address: 172.20.0.10
+    volumes:
+      - lab-logs:/var/log/shield
+
+  target-dns:
+    build: ./targets/dns
+    container_name: target-dns
+    hostname: target-dns
+    cap_add: [NET_ADMIN]
+    networks:
+      labnet:
+        ipv4_address: 172.20.0.53
+    volumes:
+      - lab-logs:/var/log/shield
+
+  # --- Injecteur de pannes ---------------------------------------------------
+  # Agit sur les cibles via le socket Docker (docker stop / docker exec).
+  # Réservé au labo : ce socket donne le contrôle de Docker sur la machine hôte.
+  injector:
+    build: ./injector
+    container_name: shield-injector
+    hostname: injector
+    environment:
+      FIX_TOKEN: ${FIX_TOKEN:-shield-lab-token}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      labnet:
+        ipv4_address: 172.20.0.200
+
+  # --- Agent SHIELD (FastAPI) -----------------------------------------------
+  # Aucune capacité Linux, utilisateur non root, pas de socket Docker.
+  agent-api:
+    build: ./agent
+    container_name: shield-agent
+    hostname: agent
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      FIX_TOKEN: ${FIX_TOKEN:-shield-lab-token}
+      SHIELD_INJECTOR_URL: http://172.20.0.200:8081
+      SHIELD_DNS_SERVER: 172.20.0.53
+      SHIELD_LAB_SUBNET: 172.20.0.0/24
+      SHIELD_LOG_DIR: /var/log/shield
+      SHIELD_DB_PATH: /app/data/shield.db
+      # Un peu plus de réflexion : moins de sorties illisibles chez Groq
+      SHIELD_EFFORT: medium
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    sysctls:
+      net.ipv4.ping_group_range: "0 2147483647"   # ping sans privilège
+    ports:
+      - "127.0.0.1:8000:8000"   # API joignable depuis ce PC seulement
+    volumes:
+      - lab-logs:/var/log/shield:ro
+      - shield-data:/app/data
+    networks:
+      labnet:
+        ipv4_address: 172.20.0.100
+    depends_on:
+      - target-web
+      - target-dns
+      - injector
+
+  # --- Console SHIELD (Streamlit) --------------------------------------------
+  # Parle seulement à l'API de l'agent. Aucune capacité, pas de socket Docker,
+  # pas de jeton de correction : elle ne peut ni injecter ni réparer une panne elle-même.
+  ui:
+    build: ./ui
+    container_name: shield-console
+    hostname: console
+    environment:
+      SHIELD_API_URL: http://agent-api:8000
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:8501:8501"   # console joignable depuis ce PC seulement
+    networks:
+      labnet:
+        ipv4_address: 172.20.0.150
+    depends_on:
+      - agent-api
+
+  # --- Bot Telegram (@shield_noc_isi2026_bot) ----------------------------------
+  # Envoie les incidents au chat TELEGRAM_CHAT_ID avec les boutons Valider et Refuser.
+  # Comme la console, il parle seulement à l'API de l'agent. Il reçoit uniquement ses
+  # variables (pas la clé Anthropic ni FIX_TOKEN). Sans jeton, il s'arrête proprement.
+  telegram:
+    build: ./telegram-bot
+    container_name: shield-telegram
+    hostname: telegram
+    environment:
+      SHIELD_API_URL: http://agent-api:8000
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+      TELEGRAM_INTERVALLE_S: ${TELEGRAM_INTERVALLE_S:-5}
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: on-failure:5
+    networks:
+      labnet:
+        ipv4_address: 172.20.0.160
+    depends_on:
+      - agent-api

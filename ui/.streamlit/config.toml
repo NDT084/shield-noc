@@ -1,0 +1,42 @@
+[server]
+headless = true
+port = 8501
+address = "0.0.0.0"
+fileWatcherType = "none"
+
+[browser]
+gatherUsageStats = false
+serverAddress = "localhost"
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+# Thème "salle de contrôle" coloré : fond indigo nuit, accent cyan, touches violettes
+base = "dark"
+primaryColor = "#38BDF8"
+backgroundColor = "#0E1030"
+secondaryBackgroundColor = "#1B1F4B"
+textColor = "#E4E7F5"
+borderColor = "#3A3F7A"
+showWidgetBorder = true
+linkColor = "#7DD3FC"
+codeBackgroundColor = "#151842"
+codeTextColor = "#C4B5FD"
+redColor = "#FB7185"
+orangeColor = "#FB923C"
+yellowColor = "#FACC15"
+greenColor = "#2DD4BF"
+blueColor = "#60A5FA"
+violetColor = "#A78BFA"
+grayColor = "#A5ACC8"
+baseRadius = "0.7rem"
+buttonRadius = "0.7rem"
+font = "sans-serif"
+codeFont = "monospace"
+baseFontSize = 17
+
+[theme.sidebar]
+backgroundColor = "#161A45"
+secondaryBackgroundColor = "#23285E"
+primaryColor = "#A78BFA"
