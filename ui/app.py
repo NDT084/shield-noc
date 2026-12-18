@@ -18,12 +18,18 @@ import streamlit as st
 
 import shield_ui as ui
 
-st.set_page_config(page_title="SHIELD Console", page_icon=":material/shield:", layout="wide",
-                   initial_sidebar_state="collapsed")
+DOSSIER = os.path.dirname(os.path.abspath(__file__))
+LOGO = os.path.join(DOSSIER, "logo.svg")  # les six initiales de SHIELD dans un bouclier
 
-with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "style.css"),
-          encoding="utf-8") as f:
-    st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
+
+def lire(chemin: str) -> str:
+    with open(chemin, encoding="utf-8") as f:
+        return f.read().strip()
+
+
+st.set_page_config(page_title="SHIELD Console", page_icon=LOGO, layout="wide",
+                   initial_sidebar_state="collapsed")
+st.markdown(f"<style>{lire(os.path.join(DOSSIER, 'style.css'))}</style>", unsafe_allow_html=True)
 
 api = ui.Api()
 etat = st.session_state
@@ -77,8 +83,9 @@ rythme = 2 if auto else None
 # --------------------------------------------------------------------------
 with st.container(key="bandeau"):
     b1, b2 = st.columns([3, 1.3], vertical_alignment="center")
-    b1.markdown("# :material/shield: SHIELD")
-    b1.caption("Un agent IA cherche la panne réseau. Vous décidez de la réparation.")
+    b1.markdown(f'<div class="marque">{lire(LOGO)}<div><h1>SHIELD</h1>'
+                "<p>Un agent IA cherche la panne réseau. Vous décidez de la réparation.</p>"
+                "</div></div>", unsafe_allow_html=True)
     try:
         s = api.sante()
         moteur = {"anthropic": "Claude", "groq": "Groq"}.get(s.get("mode_llm"),

@@ -10,7 +10,12 @@ h1 { padding: 0 !important; font-size: 2.5rem !important; letter-spacing: .04em 
 h3, h4, h5 { padding: 0 !important; }
 h5 { line-height: 1.35 !important; font-size: 1.2rem !important; }
 [data-testid="stCaptionContainer"] { color: var(--doux); opacity: 1; }
-.st-key-bandeau h1 span[role="img"], h4 span[role="img"] { color: var(--cyan); }
+h4 span[role="img"] { color: var(--cyan); }
+
+/* Logo et nom */
+.marque { display: flex; align-items: center; gap: 18px; padding-bottom: 12px; }
+.marque svg { flex: none; width: 76px; height: auto; }
+.marque p { margin: 2px 0 0 !important; color: var(--doux); }
 
 /* Panneaux : coin coupé, comme un écran d'instrument */
 .st-key-signaler, .st-key-incidents, .st-key-carte, .st-key-cause, [class*="st-key-decision-"] {
