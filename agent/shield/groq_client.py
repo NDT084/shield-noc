@@ -79,13 +79,25 @@ MODELE_GROQ_DEFAUT = "openai/gpt-oss-120b"
 # Plafond de jetons de sortie : l'offre gratuite compte les jetons par minute.
 MAX_TOKENS_GROQ = 2048
 EFFORTS_GROQ = {"low", "medium", "high"}
+# Avec un modèle de secours, on n'attend pas plus longtemps que ça sur une limite par minute :
+# basculer est plus rapide (les limites de Groq sont comptées par modèle).
+ATTENTE_AVANT_REPLI_S = 5
 
 # envoyer(url, entetes, corps, timeout) -> (statut HTTP, entêtes en minuscules, corps)
 Envoyer = Callable[[str, dict, bytes, float], "tuple[int, dict[str, str], bytes]"]
 
 
 class ErreurGroq(RuntimeError):
-    """Erreur de l'API Groq, avec un message lisible en français."""
+    """Erreur de l'API Groq, avec un message lisible en français.
+
+    `repli` : raison courte quand un autre modèle de Groq a des chances de réussir
+    (limite atteinte, sortie illisible, panne du modèle) ; None quand changer de modèle
+    ne servirait à rien (clé refusée, pas d'Internet).
+    """
+
+    def __init__(self, message: str, repli: str | None = None):
+        super().__init__(message)
+        self.repli = repli
 
 
 def envoyer_urllib(url: str, entetes: dict, corps: bytes, timeout: float
@@ -269,7 +281,8 @@ class ClientGroq:
 
     def __init__(self, api_key: str, base_url: str = URL_GROQ, timeout: float = 45,
                  attente_max_s: float = 30, essais: int = 3,
-                 envoyer: Envoyer | None = None, dormir: Callable[[float], None] = time.sleep):
+                 envoyer: Envoyer | None = None, dormir: Callable[[float], None] = time.sleep,
+                 modele_secours: str | None = None):
         self.api_key = (api_key or "").strip()
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
@@ -277,6 +290,10 @@ class ClientGroq:
         self.essais = max(1, essais)
         self._envoyer = envoyer or envoyer_urllib
         self._dormir = dormir
+        self.modele_secours = (modele_secours or "").strip() or None
+        self.modele_repli: str | None = None  # modèle de secours une fois la bascule faite
+        # Appelé à la bascule avec (modèle remplacé, modèle de secours, raison)
+        self.sur_repli: Callable[[str, str, str], None] | None = None
         self.messages = _Messages(self)
         self.beta = SimpleNamespace(messages=self.messages)
 
@@ -286,6 +303,24 @@ class ClientGroq:
         if not self.api_key:
             raise ErreurGroq("GROQ_API_KEY est vide : mettre la clé dans .env, "
                              "puis relancer avec docker compose up -d agent-api.")
+        args = (max_tokens, system, tools, messages, reasoning_effort)
+        if self.modele_repli:  # bascule déjà faite : on y reste jusqu'à la fin de l'enquête
+            return self._appeler(self.modele_repli, *args)
+        secours = self.modele_secours if self.modele_secours != model else None
+        try:
+            return self._appeler(model, *args, secours_dispo=secours is not None)
+        except ErreurGroq as exc:
+            if secours is None or exc.repli is None:
+                raise
+            log.warning("Groq : %s remplacé par %s (%s)", model, secours, exc.repli)
+            self.modele_repli = secours
+            if self.sur_repli:
+                self.sur_repli(model, secours, exc.repli)
+            return self._appeler(secours, *args)
+
+    def _appeler(self, model: str, max_tokens: int, system: str, tools: list[dict],
+                 messages: list[dict], reasoning_effort: str | None,
+                 secours_dispo: bool = False) -> SimpleNamespace:
         corps: dict[str, Any] = {
             "model": model,
             "messages": messages_groq(system, messages),
@@ -297,9 +332,11 @@ class ClientGroq:
         if model.startswith("openai/gpt-oss"):
             corps["reasoning_effort"] = reasoning_effort if reasoning_effort in EFFORTS_GROQ else "low"
             corps["include_reasoning"] = False  # raisonnement interne inutile ici
-        return reponse_anthropic(self._poster("/chat/completions", corps))
+        return reponse_anthropic(self._poster("/chat/completions", corps, secours_dispo))
 
-    def _poster(self, chemin: str, corps: dict) -> dict:
+    def _poster(self, chemin: str, corps: dict, secours_dispo: bool = False) -> dict:
+        attente_max = min(self.attente_max_s, ATTENTE_AVANT_REPLI_S) if secours_dispo \
+            else self.attente_max_s
         entetes = {"Authorization": f"Bearer {self.api_key}",
                    "Content-Type": "application/json", "Accept": "application/json",
                    "User-Agent": "shield-agent"}
@@ -316,16 +353,18 @@ class ClientGroq:
             dernier = essai == self.essais
             if statut == 429:
                 attente = delai_429(rep_entetes)
-                if attente is not None and attente <= self.attente_max_s and not dernier:
+                if attente is not None and attente <= attente_max and not dernier:
                     self._dormir(attente + 0.5)
                     continue
                 quand = f"réessayer dans {_attente_lisible(attente)}" if attente else "réessayer plus tard"
                 raise ErreurGroq(f"limite gratuite de Groq atteinte (requêtes ou jetons) : {quand}, "
-                                 "ou passer SHIELD_LLM=simulation (ou anthropic) dans .env.")
+                                 "ou passer SHIELD_LLM=simulation (ou anthropic) dans .env.",
+                                 repli="limite gratuite atteinte")
             if statut in (401, 403):
                 raise ErreurGroq("clé Groq refusée : vérifier GROQ_API_KEY dans .env.")
             if statut == 404:
-                raise ErreurGroq(f"modèle Groq introuvable : vérifier SHIELD_GROQ_MODEL ({corps['model']}).")
+                raise ErreurGroq(f"modèle Groq introuvable : vérifier SHIELD_GROQ_MODEL ({corps['model']}).",
+                                 repli="modèle introuvable")
             if generation_ratee(statut, message, code):
                 noms = {o.get("function", {}).get("name") for o in corps.get("tools") or []}
                 recupere = appel_recupere(ratee, noms)
@@ -345,5 +384,7 @@ class ClientGroq:
                 self._dormir(2 * essai)
                 continue
             detail = f" ({message})" if message else ""
-            raise ErreurGroq(f"erreur Groq HTTP {statut}{detail}")
+            repli = ("réponse illisible" if generation_ratee(statut, message, code)
+                     else "modèle indisponible" if statut >= 498 else None)
+            raise ErreurGroq(f"erreur Groq HTTP {statut}{detail}", repli=repli)
         raise ErreurGroq("Groq n'a pas répondu après plusieurs essais")  # pragma: no cover

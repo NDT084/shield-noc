@@ -75,7 +75,8 @@ def creer_client(settings: Settings) -> Any:
         return ClientSimule()
     if settings.mode_effectif == "groq":
         from .groq_client import ClientGroq
-        return ClientGroq(os.environ.get("GROQ_API_KEY", ""))
+        return ClientGroq(os.environ.get("GROQ_API_KEY", ""),
+                          modele_secours=settings.groq_model_secours)
     import anthropic  # clé lue dans ANTHROPIC_API_KEY
     return anthropic.Anthropic(max_retries=2, timeout=45)
 
@@ -118,6 +119,15 @@ def diagnostiquer(incident_id: int, db: Database, settings: Settings | None = No
     client = client or creer_client(settings)
     mode = settings.mode_effectif
     db.maj_incident(incident_id, mode_llm=mode, modele=settings.modele_effectif)
+
+    def noter_repli(ancien: str, nouveau: str, raison: str) -> None:
+        """La bascule de modèle est visible dans l'incident, la console et le rapport."""
+        db.ajouter_etape(incident_id, "repli", f"{raison} avec {ancien} : "
+                                               f"l'enquête continue avec {nouveau}.")
+        db.maj_incident(incident_id, modele=f"{ancien} puis {nouveau}")
+
+    if hasattr(client, "sur_repli"):
+        client.sur_repli = noter_repli
 
     ctx = ContexteOutil(incident_id=incident_id, db=db, settings=settings)
     messages: list[dict] = [{

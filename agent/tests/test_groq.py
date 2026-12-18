@@ -491,3 +491,106 @@ def test_reflexions_limitees(db):
     inc = diagnostiquer(inc_id, db, Settings(llm_mode="groq"), client=client)
     assert inc["statut"] == "echec" and len(faux.requetes) == 4
     assert any("réflexion écrite en texte" in e["contenu"] for e in inc["etapes"])
+
+
+# --------------------------------------------------------------------------
+# Repli automatique vers un second modèle
+# --------------------------------------------------------------------------
+GROS, PETIT = "openai/gpt-oss-120b", "qwen/qwen3.8-27b"
+LIMITE = b'{"error":{"message":"rate limit"}}'
+ILLISIBLE = b'{"error":{"message":"Parsing failed.","code":"output_parse_failed"}}'
+
+
+def _creer(client):
+    return client.creer(model=GROS, max_tokens=100, system="S", tools=[],
+                        messages=[{"role": "user", "content": "a"}])
+
+
+def _modeles(faux):
+    return [r[2]["model"] for r in faux.requetes]
+
+
+@pytest.mark.parametrize("echecs", [
+    [(429, {"retry-after": "840"}, LIMITE)],        # limite du jour
+    [(429, {"retry-after": "12"}, LIMITE)],         # limite par minute : basculer plutôt qu'attendre
+    [(429, {}, LIMITE)],                            # délai inconnu
+    [(404, {}, b'{"error":{"message":"no model"}}')],
+    [(400, {}, ILLISIBLE)] * 3,
+    [(503, {}, b"")] * 3,
+])
+def test_repli_sur_le_modele_de_secours(echecs):
+    faux = FauxGroq([*echecs, _ok("ok"), _ok("encore")])
+    client, _ = _client(faux, modele_secours=PETIT)
+    assert _creer(client).content[0].text == "ok"
+    assert _creer(client).content[0].text == "encore"  # on reste sur le secours
+    assert _modeles(faux) == [GROS] * len(echecs) + [PETIT, PETIT]
+
+
+def test_attente_tres_courte_sans_repli():
+    faux = FauxGroq([(429, {"retry-after": "2"}, LIMITE), _ok("ok")])
+    client, attentes = _client(faux, modele_secours=PETIT)
+    _creer(client)
+    assert _modeles(faux) == [GROS, GROS] and attentes == [2.5]
+
+
+def test_secours_limite_par_minute_attendu():
+    faux = FauxGroq([(429, {"retry-after": "840"}, LIMITE), (429, {"retry-after": "20"}, LIMITE),
+                     _ok("ok")])
+    client, attentes = _client(faux, modele_secours=PETIT)
+    assert _creer(client).content[0].text == "ok"
+    assert _modeles(faux) == [GROS, PETIT, PETIT] and attentes == [20.5]
+
+
+@pytest.mark.parametrize("statut, corps", [
+    (401, b'{"error":{"message":"Invalid API Key"}}'),
+    (400, b'{"error":{"message":"context too long","code":"bad"}}'),
+])
+def test_pas_de_repli_si_inutile(statut, corps):
+    faux = FauxGroq([(statut, {}, corps)])
+    client, _ = _client(faux, modele_secours=PETIT)
+    with pytest.raises(ErreurGroq):
+        _creer(client)
+    assert _modeles(faux) == [GROS]
+
+
+@pytest.mark.parametrize("secours", [None, "", GROS])
+def test_repli_desactive(secours):
+    faux = FauxGroq([(429, {"retry-after": "840"}, LIMITE)])
+    client, _ = _client(faux, modele_secours=secours)
+    with pytest.raises(ErreurGroq, match="limite gratuite"):
+        _creer(client)
+    assert _modeles(faux) == [GROS]
+
+
+def test_repli_en_pleine_enquete_note_dans_l_incident(db, faux_labo):
+    faux_labo["panne"] = "dns-down"
+    faux = FauxGroq([
+        _ok(None, [_appel("a1", "ping", {"host": "target-web", "count": 4})], "tool_calls"),
+        (429, {"retry-after": "840"}, LIMITE),
+        _ok("CAUSE PROBABLE : dnsmasq arrêté\nPREUVES : ping OK"),
+    ])
+    client, _ = _client(faux, modele_secours=PETIT)
+    inc_id = db.creer_incident("Le site ne s'ouvre plus par son nom", "utilisateur")
+    inc = diagnostiquer(inc_id, db, Settings(llm_mode="groq", groq_model=GROS), client=client)
+    assert inc["statut"] == "diagnostique"
+    assert inc["modele"] == f"{GROS} puis {PETIT}"
+    repli = [e["contenu"] for e in inc["etapes"] if e["type"] == "repli"]
+    assert len(repli) == 1 and "limite gratuite atteinte" in repli[0]
+    # Le secours reprend l'enquête avec le résultat du ping déjà obtenu
+    assert faux.requetes[2][2]["messages"][-1]["role"] == "tool"
+
+
+def test_les_deux_modeles_en_limite(db):
+    faux = FauxGroq([(429, {"retry-after": "840"}, LIMITE), (429, {"retry-after": "900"}, LIMITE)])
+    client, _ = _client(faux, modele_secours=PETIT)
+    inc_id = db.creer_incident("test", "api")
+    inc = diagnostiquer(inc_id, db, Settings(llm_mode="groq"), client=client)
+    assert inc["statut"] == "echec"
+    assert [e["type"] for e in inc["etapes"]] == ["repli", "erreur"]
+
+
+def test_modele_de_secours_par_defaut(monkeypatch):
+    monkeypatch.delenv("SHIELD_GROQ_MODEL_SECOURS", raising=False)
+    assert Settings().groq_model_secours == PETIT
+    monkeypatch.setenv("SHIELD_GROQ_MODEL_SECOURS", "")
+    assert Settings().groq_model_secours == ""

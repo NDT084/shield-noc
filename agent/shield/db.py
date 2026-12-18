@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS etapes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     incident_id INTEGER NOT NULL REFERENCES incidents(id),
     horodatage TEXT NOT NULL,
-    type TEXT NOT NULL,             -- raisonnement, appel_outil, conclusion, erreur
+    type TEXT NOT NULL,             -- raisonnement, appel_outil, conclusion, repli, erreur
     contenu TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS appels_outils (

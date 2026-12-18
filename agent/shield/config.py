@@ -25,6 +25,9 @@ class Settings:
     model: str = field(default_factory=lambda: os.environ.get("SHIELD_MODEL", "claude-opus-5-5"))
     groq_model: str = field(default_factory=lambda: os.environ.get(
         "SHIELD_GROQ_MODEL", "openai/gpt-oss-120b"))
+    # Modèle Groq utilisé si le premier échoue ou atteint sa limite (vide = pas de repli)
+    groq_model_secours: str = field(default_factory=lambda: os.environ.get(
+        "SHIELD_GROQ_MODEL_SECOURS", "qwen/qwen3.8-27b"))
     effort: str = field(default_factory=lambda: os.environ.get("SHIELD_EFFORT", "low"))
     max_tokens: int = field(default_factory=lambda: _int("SHIELD_MAX_TOKENS", 8000))
     # Garde-fous de la boucle
