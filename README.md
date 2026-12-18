@@ -8,6 +8,19 @@ Le dépôt contient le labo Docker, l'injecteur des 4 pannes, l'agent (API FastA
 boucle de tool calling, 5 outils + `proposer_correction`, journal SQLite, rapport Markdown)
 la console Streamlit (`ui/`) et le bot Telegram (`telegram-bot/`).
 
+## En images
+
+**1. L'agent a trouvé la cause et attend la décision du technicien.** Rien ne s'exécute avant.
+
+![Console SHIELD : serveur DNS en panne, correction à valider](docs/captures/console-1-decision.png)
+
+**2. La correction est validée, et le re-test confirme la réparation.**
+
+![Console SHIELD : panne DNS résolue](docs/captures/console-2-panne-resolue.png)
+
+Incident n° 44, vraie panne DNS du labo, 18 décembre 2026. La première image réaffiche
+les données de l'incident telles qu'elles étaient avant la validation.
+
 ## Arborescence
 
 ```
@@ -21,6 +34,7 @@ shield-noc/
 ├── scripts/e2e.sh         test de bout en bout des 4 pannes
 ├── ui/                  SHIELD Console (Streamlit), http://localhost:8501
 ├── telegram-bot/        bot Telegram : incidents avec boutons Valider et Refuser
+├── docs/captures/         captures de la console
 ├── tests/                 jeu de 15 à 20 cas (rédigé à part)
 └── data/                  exports SQLite et rapports
 ```
