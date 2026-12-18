@@ -55,16 +55,15 @@ reste sur http://localhost:8000/docs.
 La console sert à suivre les incidents en direct et à valider les corrections. Elle se
 rafraîchit toutes les 2 secondes.
 
-- **À gauche :** les incidents, du plus récent au plus ancien, avec leur statut
-  (Enquête en cours, À valider, Résolu, Échec…). La console suit le plus récent tant qu'on
-  n'en choisit pas un autre.
-- **À droite :** l'alerte, la durée du diagnostic, le nombre d'appels d'outils, la cause
-  probable avec ses preuves, la correction proposée avec les boutons **Valider et exécuter**
-  et **Refuser**, puis chaque étape du raisonnement de l'agent avec l'outil appelé, ses
-  arguments, son résultat et sa sortie complète. Le rapport Markdown se télécharge en bas.
-- **Menu de gauche :** déclencher une alerte (4 messages prêts pour la démo ou un message
-  libre), le nom de la personne qui valide, le mode projection (texte plus grand) et les
-  commandes pour injecter ou réparer une panne.
+- **En haut :** les 4 étapes d'un incident (Signaler, Enquêter, Décider, Vérifier). L'étape en
+  cours est allumée, et une phrase dit quoi faire.
+- **À gauche :** « Signaler un problème » (4 symptômes prêts ou un message libre), puis la
+  liste des incidents. La console suit le plus récent tant qu'on n'en choisit pas un autre.
+- **À droite :** l'incident affiché. La carte du labo montre ce que les tests ont prouvé sur
+  chaque machine, à côté de la cause et de ses preuves. La correction proposée suit, avec
+  **Valider et exécuter** et **Refuser**, puis les onglets Raisonnement et Rapport.
+- **En bas :** les chiffres clés. Les réglages (nom du validateur, rafraîchissement) sont dans
+  le menu repliable à gauche.
 
 La console ne peut pas créer de panne : elle n'a ni le socket Docker ni le jeton de
 correction. Une démo se déroule donc ainsi :
@@ -209,6 +208,11 @@ Le script affiche la durée du diagnostic et le nombre d'appels d'outils de chaq
 - `SHIELD_LLM=groq` : modèle ouvert hébergé par Groq, offre gratuite. Modèle par défaut
   `openai/gpt-oss-120b`, réglable avec `SHIELD_GROQ_MODEL` (`openai/gpt-oss-20b` est plus
   léger). L'API de Groq est compatible OpenAI ; l'agent l'appelle sans bibliothèque en plus.
+- **Repli automatique** : si ce modèle atteint sa limite, donne des réponses illisibles ou
+  est indisponible, l'agent continue la même enquête avec `SHIELD_GROQ_MODEL_SECOURS`
+  (défaut `qwen/qwen3.8-27b`, vide pour désactiver). La bascule est notée dans les étapes
+  de l'incident et le rapport cite les deux modèles. Pas de repli si la clé est refusée ou
+  sans Internet : un autre modèle de Groq n'y changerait rien.
 - `SHIELD_LLM=anthropic` : Claude. `SHIELD_MODEL` (défaut `claude-opus-5-5`) et
   `SHIELD_EFFORT` (défaut `low`) se règlent dans `.env`. Le repli côté serveur
   (`fallbacks: "default"`) est activé : si le modèle décline une requête, l'API la rejoue sur
@@ -230,7 +234,9 @@ par minute. Les limites exactes du compte sont sur https://console.groq.com/sett
 - Pour rester sous la limite de jetons par minute, l'agent envoie à Groq les résultats
   d'outils sans la sortie brute des commandes (l'analyse suffit), tronqués à 1 500 caractères,
   et plafonne la réponse à 2 048 jetons.
-- Si Groq répond « trop de requêtes » (429) avec une attente de 30 s au plus, l'agent attend
+- Les limites sont comptées par modèle : le modèle de secours a les siennes.
+- Si Groq répond « trop de requêtes » (429), l'agent attend si c'est 5 s au plus, sinon il passe
+  au modèle de secours. Sur ce dernier (ou sans secours), il attend jusqu'à 30 s
   puis réessaie. Au-delà, l'incident passe en échec avec un message clair : « limite gratuite
   de Groq atteinte… ». `.env.example` met `SHIELD_TIME_BUDGET_S=120` pour laisser le temps de ces attentes.
 - Les attentes comptent dans la durée du diagnostic : pour les mesures, espacer les cas
@@ -262,12 +268,13 @@ docker compose exec ui pytest
 docker compose run --rm telegram pytest
 ```
 
-70 tests : validation des arguments, refus des cibles hors labo, analyse des sorties de
+120 tests : validation des arguments, refus des cibles hors labo, analyse des sorties de
 ping et dig, lecture des logs, boucle complète sur les 4 pannes avec le moteur simulé,
 API (alerte, validation, double validation refusée, refus, rapport), et fournisseur Groq
 sans réseau (choix du moteur, traduction des messages et des outils, attente sur 429,
+repli sur le modèle de secours,
 erreurs en français, boucle complète avec un faux Groq).
-Côté console, 12 tests : lecture du diagnostic, chronologie des outils, messages d'erreur de
+Côté console, 23 tests : étapes du parcours, carte du labo, lecture du diagnostic, chronologie des outils, messages d'erreur de
 l'API, et la page elle-même avec une fausse API (affichage, Valider, Envoyer l'alerte).
 Côté bot Telegram, 26 tests sans réseau, avec une fausse API et un faux Telegram : message
 d'incident, boutons, pas de doublon, valider, refuser, double clic, clic d'un autre chat

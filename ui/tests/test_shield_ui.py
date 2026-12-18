@@ -1,3 +1,6 @@
+import json
+
+import pytest
 import requests
 
 import shield_ui as ui
@@ -104,3 +107,47 @@ def test_api_alerte(monkeypatch):
     assert api.alerte("Le site ne répond plus", "utilisateur") == 12
     assert vus == [("POST", "http://agent:8000/alertes",
                     {"message": "Le site ne répond plus", "source": "utilisateur"})]
+
+
+def _statut(statut, correction=None):
+    return {"statut": statut, "corrections": [{"statut": correction}] if correction else []}
+
+
+@pytest.mark.parametrize("inc, etats, mot", [
+    (None, ["actif", "attente", "attente", "attente"], "envoyez l'alerte"),
+    (_statut("en_cours"), ["fait", "actif", "attente", "attente"], "enquête"),
+    # Correction proposée avant la conclusion : on attend encore l'agent
+    (_statut("en_cours", "en_attente"), ["fait", "actif", "attente", "attente"], "enquête"),
+    (_statut("attente_validation", "en_attente"), ["fait", "fait", "actif", "attente"], "À vous"),
+    (_statut("attente_validation", "executee"), ["fait", "fait", "fait", "actif"], "re-test"),
+    (_statut("resolu", "resolue"), ["fait"] * 4, "résolue"),
+    (_statut("echec", "echec"), ["fait", "fait", "fait", "erreur"], "toujours là"),
+    (_statut("echec"), ["fait", "erreur", "attente", "attente"], "Renvoyez"),
+    (_statut("diagnostique", "refusee"), ["fait", "fait", "fait", "attente"], "refusée"),
+    (_statut("diagnostique"), ["fait", "fait", "attente", "attente"], "aucune correction"),
+])
+def test_parcours(inc, etats, mot):
+    p = ui.parcours(inc)
+    assert p["etats"] == etats and mot in p["consigne"]
+    assert ui.html_parcours(inc).count("<li") == 4
+
+
+def _appel(outil, **sortie):
+    return {"outil": outil, "succes": 1, "sortie": json.dumps(sortie)}
+
+
+def test_carte_deduite_des_outils():
+    assert ui.etat_carte(None) == {"target-web": "inconnu", "target-dns": "inconnu"}
+    assert ui.etat_carte(incident_dns()) == {"target-web": "ok", "target-dns": "panne"}
+    assert ui.etat_carte(incident_dns("resolu", "resolue"))["target-dns"] == "repare"
+    filtre = {"appels_outils": [
+        _appel("ping", ip="172.20.0.10", verdict="joignable"),
+        _appel("scan_ports", ip="172.20.0.10", ports=[{"port": 80, "etat": "filtre"}]),
+        _appel("ping", ip="172.20.0.10", verdict="joignable")]}
+    assert ui.etat_carte(filtre)["target-web"] == "panne"
+    # Un port sans intérêt fermé (443) n'est pas une panne
+    autre = {"appels_outils": [_appel("ping", ip="172.20.0.10", verdict="degrade"),
+                               _appel("scan_ports", ip="172.20.0.10",
+                                      ports=[{"port": 443, "etat": "ferme"}])]}
+    assert ui.etat_carte(autre)["target-web"] == "lent"
+    assert "en panne" in ui.svg_carte(incident_dns())

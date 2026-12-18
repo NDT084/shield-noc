@@ -1,0 +1,71 @@
+/* Console SHIELD : poste de commande. Couleurs : cyan = actif, ambre = à décider, vert = réparé. */
+:root { --cyan: #19D3F3; --ambre: #FFB020; --vert: #2EE6A6; --rouge: #FF6B81; --ligne: #1E3A5F;
+  --panneau: #0A162B; --doux: #A9BCD6; }
+.stApp { background-color: #050B18; background-image:
+  linear-gradient(#19d3f30d 1px, transparent 1px), linear-gradient(90deg, #19d3f30d 1px, transparent 1px);
+  background-size: 44px 44px; }
+.stAppHeader { background: transparent; }
+.block-container { padding-top: 1.4rem; padding-bottom: 2rem; max-width: 1500px; }
+h1 { padding: 0 !important; font-size: 2.5rem !important; letter-spacing: .04em !important; }
+h3, h4, h5 { padding: 0 !important; }
+h5 { line-height: 1.35 !important; font-size: 1.2rem !important; }
+[data-testid="stCaptionContainer"] { color: var(--doux); opacity: 1; }
+.st-key-bandeau h1 span[role="img"], h4 span[role="img"] { color: var(--cyan); }
+
+/* Panneaux : coin coupé, comme un écran d'instrument */
+.st-key-signaler, .st-key-incidents, .st-key-carte, .st-key-cause, [class*="st-key-decision-"] {
+  background: var(--panneau); border-color: var(--ligne) !important; border-radius: 4px 18px 4px 4px !important; }
+[class*="st-key-decision-attente"] { border: 2px solid var(--ambre) !important; background: #1a1708; }
+
+/* Parcours en 4 étapes */
+.parcours { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
+  margin: 0 !important; padding: 0 !important; }
+.parcours li { display: flex; gap: 12px; align-items: center; margin: 0 !important; padding: 12px 24px !important;
+  background: var(--panneau); color: var(--doux);
+  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 50%, calc(100% - 16px) 100%, 0 100%, 16px 50%); }
+.parcours li:first-child { clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 50%, calc(100% - 16px) 100%, 0 100%); }
+.parcours b { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%;
+  border: 2px solid currentColor; }
+.parcours strong { display: block; font: 600 1.1rem/1.3 Bahnschrift, 'Segoe UI', system-ui, sans-serif; color: #E6F1FF; }
+.parcours span { display: block; font-size: .85rem; line-height: 1.35; }
+.parcours .fait { background: #0b2a2e; } .parcours .fait b { color: var(--vert); }
+.parcours .actif { background: var(--cyan); color: #04202a; } .parcours .actif strong { color: #04141c; }
+.parcours .erreur { background: #3a1420; color: #FFD3DA; } .parcours .erreur b { color: var(--rouge); }
+.consigne { margin: 14px 0 10px !important; font-size: 1.15rem; font-weight: 600; }
+
+/* Carte du labo */
+.carte { display: block; width: 100%; max-width: 760px; margin: 0 auto; height: auto; }
+.carte text { fill: #E6F1FF; font-family: Bahnschrift, 'Segoe UI', system-ui, sans-serif; }
+.carte .nom { font-size: 22px; } .carte .detail { font-size: 18px; fill: var(--doux); }
+.carte .agent text { text-anchor: middle; font-size: 22px; } .carte .agent .detail { font-size: 17px; }
+.carte .agent path { fill: #0b3140; stroke: var(--cyan); stroke-width: 2.5; }
+.carte .noeud rect { fill: #0D1B33; stroke: #4B6387; stroke-width: 2; } .carte .noeud circle { fill: #4B6387; }
+.carte .lien { fill: none; stroke: #4B6387; stroke-width: 2.5; }
+.carte .ok rect, .carte .lien.ok { stroke: var(--cyan); } .carte .ok circle { fill: var(--cyan); }
+.carte .lent rect, .carte .lien.lent { stroke: var(--ambre); } .carte .lent circle { fill: var(--ambre); }
+.carte .panne rect, .carte .lien.panne { stroke: var(--rouge); } .carte .panne circle { fill: var(--rouge); }
+.carte .panne rect { fill: #2b1220; } .carte .lien.panne { stroke-dasharray: 4 8; }
+.carte .repare rect, .carte .lien.repare { stroke: var(--vert); } .carte .repare circle { fill: var(--vert); }
+.carte.actif .lien { stroke-dasharray: 10 8; animation: flux 1s linear infinite; }
+@keyframes flux { to { stroke-dashoffset: -18; } }
+
+/* Liste des incidents */
+.st-key-file button { justify-content: flex-start; text-align: left; padding: .4rem .7rem; min-height: 40px; }
+.st-key-file button > div, .st-key-file button [data-testid="stMarkdownContainer"] {
+  justify-content: flex-start; width: 100%; text-align: left; }
+.st-key-file button[kind="secondary"] { border-color: var(--cyan); background: #0b3140; }
+
+/* Chiffres clés */
+.chiffres { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 1px solid var(--ligne); }
+.chiffres div { padding: 14px 20px; border-left: 1px solid var(--ligne); } .chiffres div:first-child { border-left: 0; }
+.chiffres strong { display: block; font: 400 2.2rem/1.1 Bahnschrift, 'Segoe UI', system-ui, sans-serif; }
+.chiffres span { color: var(--doux); font-size: .9rem; }
+.chiffres .urgent strong { color: var(--ambre); } .chiffres .bon strong { color: var(--vert); }
+
+@media (max-width: 800px) {
+  .parcours, .chiffres { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .parcours li, .parcours li:first-child { clip-path: none; padding: 12px !important; }
+  .chiffres div:nth-child(odd) { border-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .carte.actif .lien { animation: none; } }
+[data-testid="stHeaderActionElements"] { display: none; }

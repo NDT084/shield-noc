@@ -12,31 +12,33 @@ serverAddress = "localhost"
 toolbarMode = "minimal"
 
 [theme]
-# Thème "salle de contrôle" coloré : fond indigo nuit, accent cyan, touches violettes
+# Thème "poste de commande" : bleu nuit profond, cyan pour ce qui est actif,
+# ambre pour ce qui attend une décision, vert pour ce qui est réparé.
 base = "dark"
-primaryColor = "#38BDF8"
-backgroundColor = "#0E1030"
-secondaryBackgroundColor = "#1B1F4B"
-textColor = "#E4E7F5"
-borderColor = "#3A3F7A"
+primaryColor = "#19D3F3"
+backgroundColor = "#050B18"
+secondaryBackgroundColor = "#0D1B33"
+textColor = "#E6F1FF"
+borderColor = "#1E3A5F"
 showWidgetBorder = true
-linkColor = "#7DD3FC"
-codeBackgroundColor = "#151842"
-codeTextColor = "#C4B5FD"
-redColor = "#FB7185"
-orangeColor = "#FB923C"
-yellowColor = "#FACC15"
-greenColor = "#2DD4BF"
-blueColor = "#60A5FA"
-violetColor = "#A78BFA"
-grayColor = "#A5ACC8"
-baseRadius = "0.7rem"
-buttonRadius = "0.7rem"
-font = "sans-serif"
-codeFont = "monospace"
-baseFontSize = 17
+linkColor = "#6BE4F8"
+codeBackgroundColor = "#091427"
+codeTextColor = "#9BE8F5"
+redColor = "#FF6B81"
+orangeColor = "#FFB020"
+yellowColor = "#FFD166"
+greenColor = "#2EE6A6"
+blueColor = "#4DA8FF"
+violetColor = "#A99BFF"
+grayColor = "#93A8C6"
+baseRadius = "0.35rem"
+buttonRadius = "0.35rem"
+# Polices déjà présentes sur le PC : la console s'affiche pareil sans Internet
+font = "'Segoe UI', system-ui, sans-serif"
+headingFont = "Bahnschrift, 'Segoe UI', system-ui, sans-serif"
+codeFont = "Consolas, ui-monospace, monospace"
+baseFontSize = 16
 
 [theme.sidebar]
-backgroundColor = "#161A45"
-secondaryBackgroundColor = "#23285E"
-primaryColor = "#A78BFA"
+backgroundColor = "#081226"
+secondaryBackgroundColor = "#0D1B33"

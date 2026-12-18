@@ -4,6 +4,7 @@ Ce module ne dépend pas de Streamlit : il est testé seul (tests/test_shield_ui
 """
 from __future__ import annotations
 
+import html
 import json
 import os
 import re
@@ -276,3 +277,130 @@ def statistiques(incidents: list[dict]) -> dict[str, Any]:
         "en_cours": sum(1 for i in incidents if i.get("statut") == "en_cours"),
         "duree_moyenne": round(sum(durees) / len(durees), 1) if durees else None,
     }
+
+
+# --------------------------------------------------------------------------
+# Parcours en 4 étapes : où en est l'incident, et qui doit agir
+# --------------------------------------------------------------------------
+PARCOURS: list[tuple[str, str]] = [
+    ("Signaler", "Vous décrivez le symptôme"),
+    ("Enquêter", "L'agent teste le réseau, sans rien modifier"),
+    ("Décider", "Vous validez ou refusez la correction"),
+    ("Vérifier", "SHIELD re-teste et confirme"),
+]
+
+
+def parcours(inc: dict | None) -> dict[str, Any]:
+    """{"etats": état de chaque étape (fait, actif, erreur, attente), "consigne": quoi faire}."""
+    def etats(courant: int, etat: str) -> list[str]:
+        return ["fait"] * courant + [etat] + ["attente"] * (len(PARCOURS) - courant - 1)
+
+    if not inc:
+        return {"etats": etats(0, "actif"),
+                "consigne": "Choisissez un symptôme, puis envoyez l'alerte."}
+    statut = inc.get("statut")
+    corrections = {c.get("statut") for c in inc.get("corrections") or []}
+    if "executee" in corrections:
+        return {"etats": etats(3, "actif"),
+                "consigne": "Correction en cours, puis re-test. Rien à faire."}
+    if statut == "en_cours":
+        return {"etats": etats(1, "actif"),
+                "consigne": "L'agent enquête. Rien à faire pour l'instant."}
+    if statut == "attente_validation":
+        return {"etats": etats(2, "actif"),
+                "consigne": "À vous : lisez la cause, puis validez ou refusez la correction."}
+    if statut == "resolu":
+        return {"etats": ["fait"] * 4, "consigne": "Panne résolue, confirmée par le re-test."}
+    if statut == "echec" and "echec" in corrections:
+        return {"etats": etats(3, "erreur"),
+                "consigne": "La correction est passée, mais la panne est toujours là. "
+                            "Relancez une alerte."}
+    if statut in ("echec", "incomplet"):
+        return {"etats": etats(1, "erreur"),
+                "consigne": "L'enquête s'est arrêtée avant la fin. Renvoyez l'alerte."}
+    if "refusee" in corrections:
+        return {"etats": ["fait"] * 3 + ["attente"],
+                "consigne": "Correction refusée : rien n'a été exécuté."}
+    return {"etats": ["fait", "fait", "attente", "attente"],
+            "consigne": "Enquête terminée : aucune correction à valider."}
+
+
+def html_parcours(inc: dict | None) -> str:
+    p = parcours(inc)
+    marques = {"fait": "✓", "erreur": "!"}
+    blocs = "".join(
+        f'<li class="{etat}"><b>{marques.get(etat, i)}</b><div><strong>{nom}</strong>'
+        f'<span>{role}</span></div></li>'
+        for i, ((nom, role), etat) in enumerate(zip(PARCOURS, p["etats"]), 1))
+    return (f'<ol class="parcours">{blocs}</ol>'
+            f'<p class="consigne" role="status">{html.escape(p["consigne"])}</p>')
+
+
+# --------------------------------------------------------------------------
+# Carte du labo : ce que l'enquête a prouvé sur chaque machine
+# --------------------------------------------------------------------------
+HOTES = {"172.20.0.10": "target-web", "172.20.0.53": "target-dns"}
+ETATS_CARTE = {"inconnu": "pas encore testé", "ok": "répond", "lent": "dégradé",
+               "panne": "en panne", "repare": "réparé"}
+_GRAVITE = {"inconnu": 0, "ok": 1, "lent": 2, "panne": 3}
+
+
+def etat_carte(inc: dict | None) -> dict[str, str]:
+    """État de target-web et target-dns, déduit des seuls résultats d'outils de l'incident."""
+    etats = {"target-web": "inconnu", "target-dns": "inconnu"}
+
+    def noter(hote: str | None, etat: str) -> None:
+        if hote in etats and _GRAVITE[etat] > _GRAVITE[etats[hote]]:
+            etats[hote] = etat
+
+    for a in (inc or {}).get("appels_outils") or []:
+        res = lire_json(a.get("sortie"))
+        if not a.get("succes") or not res:
+            continue
+        hote = HOTES.get(res.get("ip"), res.get("cible"))
+        if a.get("outil") == "ping":
+            noter(hote, {"joignable": "ok", "degrade": "lent",
+                         "injoignable": "panne"}.get(res.get("verdict"), "inconnu"))
+        elif a.get("outil") == "scan_ports":
+            utiles = [p.get("etat") for p in res.get("ports") or []
+                      if (hote, p.get("port")) in {("target-web", 80), ("target-dns", 53)}]
+            for etat in utiles:
+                noter(hote, "ok" if etat == "ouvert" else "panne")
+        elif a.get("outil") == "dns_lookup":
+            noter("target-dns", "ok" if res.get("verdict") == "ok" else "panne")
+    for c in (inc or {}).get("corrections") or []:
+        if c.get("statut") == "resolue" and c.get("cible") in etats:
+            etats[c["cible"]] = "repare"
+    return etats
+
+
+def svg_carte(inc: dict | None) -> str:
+    e = etat_carte(inc)
+    web, dns = e["target-web"], e["target-dns"]
+    actif = " actif" if (inc or {}).get("statut") == "en_cours" else ""
+    titre = f"Agent relié au serveur DNS ({ETATS_CARTE[dns]}) et au site web ({ETATS_CARTE[web]})"
+
+    def noeud(y: int, nom: str, detail: str, etat: str) -> str:
+        return (f'<g class="noeud {etat}"><rect x="190" y="{y}" width="326" height="80" rx="6"/>'
+                f'<circle cx="216" cy="{y + 40}" r="9"/>'
+                f'<text class="nom" x="240" y="{y + 34}">{nom}</text>'
+                f'<text class="detail" x="240" y="{y + 60}">{detail} · {ETATS_CARTE[etat]}</text></g>')
+
+    return (f'<svg class="carte{actif}" viewBox="0 0 520 200" role="img" aria-label="{titre}">'
+            f'<path class="lien {dns}" d="M122 100 H140 L160 50 H190"/>'
+            f'<path class="lien {web}" d="M122 100 H140 L160 150 H190"/>'
+            '<g class="agent"><path d="M64 36 L122 58 V104 C122 136 96 156 64 168 '
+            'C32 156 6 136 6 104 V58 Z"/><text x="64" y="97">Agent</text>'
+            '<text class="detail" x="64" y="120">SHIELD</text></g>'
+            f'{noeud(10, "Serveur DNS", "port 53", dns)}{noeud(110, "Site web", "port 80", web)}</svg>')
+
+
+def html_chiffres(incidents: list[dict]) -> str:
+    s = statistiques(incidents)
+    duree = f"{_nombre(s['duree_moyenne'])} s" if s["duree_moyenne"] is not None else "–"
+    cases = [(s["total"], "incidents reçus", ""),
+             (s["a_valider"], "à valider par vous", "urgent" if s["a_valider"] else ""),
+             (s["resolus"], "pannes résolues", "bon"),
+             (duree, "pour un diagnostic, en moyenne", "")]
+    return '<div class="chiffres">' + "".join(
+        f'<div class="{c}"><strong>{v}</strong><span>{t}</span></div>' for v, t, c in cases) + "</div>"

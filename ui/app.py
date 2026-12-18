@@ -1,33 +1,29 @@
-"""SHIELD Console : vue SOC (façon SIEM) des incidents et validation humaine des corrections.
+"""SHIELD Console : suivre un incident et valider la correction, en 4 étapes.
 
 Lancement : streamlit run app.py   (SHIELD_API_URL=http://localhost:8000 par défaut)
 
 Disposition :
-    bandeau      état de l'agent et du moteur
-    indicateurs  5 compteurs
-    gauche       file d'incidents (la plus récente en haut)
-    droite       détail de l'incident : alerte, cause, correction, puis onglets
-                 Raisonnement et Rapport
+    bandeau      titre et état de l'agent
+    parcours     Signaler, Enquêter, Décider, Vérifier : où on en est et quoi faire
+    gauche       signaler un problème, puis la liste des incidents
+    droite       l'incident affiché : carte du labo, cause, décision, puis onglets
+    bas          chiffres clés
+Chaque section porte une phrase qui dit à quoi elle sert.
 """
 from __future__ import annotations
+
+import os
 
 import streamlit as st
 
 import shield_ui as ui
 
-st.set_page_config(page_title="SHIELD Console", page_icon=":material/shield:", layout="wide")
+st.set_page_config(page_title="SHIELD Console", page_icon=":material/shield:", layout="wide",
+                   initial_sidebar_state="collapsed")
 
-st.markdown("""
-<style>
-.block-container { padding-top: 1.6rem; padding-bottom: 1rem; }
-h3 { margin-bottom: .2rem; }
-/* File d'incidents : lignes alignées à gauche, police à chasse fixe comme un journal */
-.st-key-file button { justify-content: flex-start; text-align: left; padding: .35rem .7rem; min-height: 0; }
-.st-key-file button > div, .st-key-file button [data-testid="stMarkdownContainer"] { justify-content: flex-start; width: 100%; text-align: left; }
-.st-key-file button p { font-family: ui-monospace, Consolas, monospace; font-size: .86rem; }
-.st-key-bandeau { margin-bottom: .4rem; }
-</style>
-""", unsafe_allow_html=True)
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "style.css"),
+          encoding="utf-8") as f:
+    st.markdown(f"<style>{f.read()}</style>", unsafe_allow_html=True)
 
 api = ui.Api()
 etat = st.session_state
@@ -35,6 +31,12 @@ etat.setdefault("selection", None)      # None : on suit l'incident le plus réc
 etat.setdefault("signature", None)      # état de l'incident affiché lors du dernier rendu complet
 etat.setdefault("dernier_id", None)
 etat.setdefault("message", None)        # (type, texte) affiché une fois après une action
+
+
+def titre(icone: str, nom: str, role: str) -> None:
+    """Titre de section, suivi d'une phrase qui dit à quoi elle sert."""
+    st.markdown(f"#### :material/{icone}: {nom}")
+    st.caption(role)
 
 
 def afficher_message() -> None:
@@ -53,28 +55,15 @@ def signature(inc: dict | None) -> tuple:
 
 
 # --------------------------------------------------------------------------
-# Barre latérale : réglages et envoi manuel d'une alerte (repliés par défaut)
+# Réglages (barre latérale, repliée par défaut)
 # --------------------------------------------------------------------------
 with st.sidebar:
-    st.markdown("### :material/shield: SHIELD")
-    auto = st.toggle("Rafraîchissement automatique", value=True)
-    valideur = st.text_input("Validateur", value="technicien", max_chars=80).strip() \
+    titre("tune", "Réglages", "Facultatif : tout marche sans y toucher.")
+    auto = st.toggle("Rafraîchissement automatique", value=True,
+                     help="La page se met à jour seule toutes les 2 secondes.")
+    valideur = st.text_input("Votre nom", value="technicien", max_chars=80,
+                             help="Enregistré avec chaque décision, dans le rapport.").strip() \
         or "technicien"
-    with st.expander("Déclencher une alerte", icon=":material/campaign:"):
-        modele = st.selectbox("Message type", [*ui.ALERTES_DEMO, "Message libre"])
-        texte = st.text_area("Message", value=ui.ALERTES_DEMO.get(modele, ""), key=f"msg-{modele}",
-                             help="Le symptôme seulement : l'agent cherche la cause seul.")
-        if st.button("Envoyer l'alerte", type="primary", icon=":material/send:", width="stretch"):
-            message = (texte or "").strip()
-            if len(message) < 3:
-                st.warning("Le message doit faire au moins 3 caractères.")
-            else:
-                try:
-                    etat.selection = api.alerte(message, "utilisateur")
-                    etat.message = ("toast", f"Alerte envoyée : incident n° {etat.selection}")
-                    st.rerun()
-                except ui.ApiErreur as exc:
-                    st.error(str(exc))
 
 if etat.message and etat.message[0] == "toast":
     st.toast(etat.message[1], icon=":material/send:")
@@ -87,47 +76,65 @@ rythme = 2 if auto else None
 # Bandeau : titre et état de l'agent
 # --------------------------------------------------------------------------
 with st.container(key="bandeau"):
-    b1, b2 = st.columns([3, 2], vertical_alignment="center")
-    b1.markdown("## :material/shield: SHIELD")
+    b1, b2 = st.columns([3, 1.3], vertical_alignment="center")
+    b1.markdown("# :material/shield: SHIELD")
+    b1.caption("Un agent IA cherche la panne réseau. Vous décidez de la réparation.")
     try:
         s = api.sante()
-        moteur = {"anthropic": "Claude", "groq": "Groq"}.get(s.get("mode_llm"))
-        moteur = f"{moteur} · {s.get('modele', '?')}" if moteur else "simulation hors ligne"
-        b2.success(f"Agent en ligne · {moteur.split(' · ')[0]}", icon=":material/check_circle:")
+        moteur = {"anthropic": "Claude", "groq": "Groq"}.get(s.get("mode_llm"),
+                                                           "simulation hors ligne")
+        b2.success(f"Agent en ligne · {moteur}", icon=":material/check_circle:")
     except ui.ApiErreur as exc:
         b2.error(f"{exc} Lancez le labo avec `docker compose up -d`.", icon=":material/error:")
 
 
 # --------------------------------------------------------------------------
-# Indicateurs
+# Signaler un problème
+# --------------------------------------------------------------------------
+def signaler() -> None:
+    titre("campaign", "Signaler un problème",
+          "Décrivez ce que vous voyez. L'agent trouve la cause seul.")
+    choix = st.pills("Symptôme", [*ui.ALERTES_DEMO, "Autre"], default=next(iter(ui.ALERTES_DEMO)),
+                     label_visibility="collapsed")
+    texte = st.text_area("Votre message", value=ui.ALERTES_DEMO.get(choix, ""), key=f"msg-{choix}",
+                         placeholder="Exemple : la page du site reste blanche", height=80)
+    if st.button("Envoyer l'alerte", type="primary", icon=":material/send:", width="stretch"):
+        message = (texte or "").strip()
+        if len(message) < 3:
+            st.warning("Écrivez au moins 3 caractères.")
+            return
+        try:
+            etat.selection = api.alerte(message, "utilisateur")
+            etat.message = ("toast", f"Alerte envoyée : incident n° {etat.selection}")
+            st.rerun()
+        except ui.ApiErreur as exc:
+            st.error(str(exc))
+
+
+# --------------------------------------------------------------------------
+# Chiffres clés
 # --------------------------------------------------------------------------
 @st.fragment(run_every=rythme)
-def indicateurs() -> None:
+def chiffres() -> None:
     try:
         incidents = api.incidents(200)
     except ui.ApiErreur:
         return
-    s = ui.statistiques(incidents)
-    duree = f"{s['duree_moyenne']} s".replace(".", ",") if s["duree_moyenne"] is not None else "–"
-    c = st.columns(4)
-    c[0].metric("Incidents", s["total"], border=True)
-    c[1].metric("À valider", s["a_valider"], border=True)
-    c[2].metric("Résolus", s["resolus"], border=True)
-    c[3].metric("Diagnostic moyen", duree, border=True)
+    titre("monitoring", "Chiffres clés", "Le bilan de SHIELD depuis sa mise en route.")
+    st.markdown(ui.html_chiffres(incidents), unsafe_allow_html=True)
 
 
 # --------------------------------------------------------------------------
-# File d'incidents
+# Liste des incidents
 # --------------------------------------------------------------------------
 def ligne(inc: dict) -> str:
     libelle, couleur = ui.libelle_incident(inc["statut"])
-    return f":{couleur}[●] **#{inc['id']}** · {ui.heure(inc['cree_le'])[:5]} · :{couleur}[{libelle}]"
+    return f":{couleur}[●] **#{inc['id']}** · {ui.heure(inc['cree_le'])[:5]} · {libelle}"
 
 
 @st.fragment(run_every=rythme)
 def liste_incidents() -> None:
-    t1, t2 = st.columns([3, 2], vertical_alignment="center")
-    t1.markdown("#### Incidents")
+    titre("list_alt", "Incidents", "Cliquez sur une ligne pour revoir une enquête.")
     try:
         incidents = api.incidents(30)
     except ui.ApiErreur as exc:
@@ -142,14 +149,14 @@ def liste_incidents() -> None:
         st.rerun()  # nouvel incident : on le suit
     etat.dernier_id = plus_recent
     affiche = etat.selection or plus_recent
-    if etat.selection is not None and t2.button("Direct", icon=":material/fiber_new:",
-                                               width="stretch"):
+    if etat.selection not in (None, plus_recent) and st.button(
+            "Revenir au plus récent", icon=":material/vertical_align_top:", width="stretch"):
         etat.selection = None
         st.rerun()
-    with st.container(height=600, border=True, key="file"):
+    with st.container(height=330, border=False, key="file"):
         for inc in incidents:
             if st.button(ligne(inc), key=f"inc-{inc['id']}", width="stretch",
-                         type="primary" if inc["id"] == affiche else "tertiary"):
+                         type="secondary" if inc["id"] == affiche else "tertiary"):
                 etat.selection = inc["id"]
                 st.rerun()
 
@@ -176,26 +183,34 @@ def synthese(incident_id: int) -> None:
     libelle, couleur = ui.libelle_incident(inc["statut"])
     duree = f"{ui._nombre(inc['duree_s'])} s" if inc.get("duree_s") is not None else "…"
 
-    h1, h2 = st.columns([4, 1], vertical_alignment="center")
-    h1.markdown(f"### Incident n° {inc['id']}")
-    h2.badge(libelle, color=couleur)
-    st.caption(f"{ui.heure(inc['cree_le'])[:5]} UTC · diagnostic en {duree}")
-    st.markdown(f":material/notifications_active: « {inc['alerte']} »")
+    with st.container(horizontal=True, vertical_alignment="center",
+                      horizontal_alignment="distribute"):
+        st.markdown(f"### Incident n° {inc['id']}", width="content")
+        st.badge(libelle, color=couleur)
+    st.caption(f"« {inc['alerte']} » · {ui.heure(inc['cree_le'])[:5]} UTC · diagnostic en {duree}")
 
-    if inc["statut"] == "en_cours":
-        st.info("Enquête en cours…",
-                icon=":material/hourglass_top:")
+    g, d = st.columns(2, gap="small")
+    with g.container(border=True, key="carte", height="stretch"):
+        titre("hub", "Carte du labo", "Ce que les tests ont prouvé sur chaque machine.")
+        st.markdown(ui.svg_carte(inc), unsafe_allow_html=True)
+
     diag = ui.analyser_diagnostic(inc.get("diagnostic"))
-    if diag.get("cause"):
-        with st.container(border=True):
-            st.caption(":material/search: CAUSE")
-            st.markdown(f"#### {diag['cause']}")
+    with d.container(border=True, key="cause", height="stretch"):
+        titre("search", "Cause", "La conclusion de l'agent, avec ses preuves.")
+        if diag.get("cause"):
+            st.markdown(f"##### {diag['cause']}")
             if diag.get("preuves") or diag.get("eliminees"):
-                with st.expander("Preuves"):
+                with st.expander("Voir les preuves"):
                     if diag.get("preuves"):
                         st.markdown(diag["preuves"])
                     if diag.get("eliminees"):
                         st.caption(f"Hypothèses écartées : {diag['eliminees']}")
+        elif inc["statut"] == "en_cours":
+            st.markdown("##### L'agent cherche encore…")
+            st.caption("Suivez ses tests en direct dans l'onglet Raisonnement.")
+        else:
+            st.markdown("##### Aucune conclusion")
+            st.caption("Le motif est dans l'onglet Raisonnement.")
 
 
 ICONES = {
@@ -205,6 +220,7 @@ ICONES = {
     "validation": ":material/how_to_reg:",
     "retest": ":material/fact_check:",
     "erreur": ":material/error:",
+    "repli": ":material/swap_horiz:",
 }
 
 
@@ -213,6 +229,7 @@ def raisonnement(incident_id: int) -> None:
     inc = charger(incident_id)
     if inc is None:
         return
+    st.caption("Chaque test fait par l'agent, dans l'ordre. Il observe seulement, sans rien modifier.")
     elements = ui.chronologie(inc)
     if not elements:
         st.caption("Pas encore d'étape.")
@@ -245,12 +262,14 @@ def decision(inc: dict) -> None:
         return
     for c in corrections:
         libelle, couleur = ui.libelle_correction(c["statut"])
-        with st.container(border=True):
-            h1, h2 = st.columns([3, 2], vertical_alignment="center")
-            h1.caption(":material/build_circle: CORRECTION PROPOSÉE")
-            h2.badge(libelle, color=couleur)
+        attend = c["statut"] == "en_attente"
+        with st.container(border=True, key=f"decision-{'attente' if attend else 'close'}-{c['id']}"):
+            titre("how_to_reg", "Votre décision",
+                  "Rien ne s'exécute sans votre accord." if attend
+                  else "Ce qui a été décidé pour cette correction.")
+            st.badge(libelle, color=couleur)
             port = f", port {c['port']}" if c.get("port") else ""
-            st.markdown(f"#### {ui.libelle_action(c['action'])}")
+            st.markdown(f"##### {ui.libelle_action(c['action'])}")
             st.caption(f"Cible : {c['cible']}{port}", help=c.get("justification") or None)
 
             if c["statut"] == "en_attente":
@@ -295,7 +314,8 @@ def rapport(incident_id: int) -> None:
     except ui.ApiErreur as exc:
         st.caption(str(exc))
         return
-    st.download_button("Télécharger le rapport (Markdown)", texte,
+    st.caption("Le compte rendu complet, à garder ou à transmettre.")
+    st.download_button("Télécharger le rapport", texte,
                        file_name=f"rapport-incident-{incident_id}.md",
                        mime="text/markdown", icon=":material/download:")
     st.markdown(texte)
@@ -304,23 +324,40 @@ def rapport(incident_id: int) -> None:
 # --------------------------------------------------------------------------
 # Page
 # --------------------------------------------------------------------------
-indicateurs()
-gauche, droite = st.columns([1.35, 2.6], gap="large")
+@st.fragment(run_every=rythme)
+def bloc_parcours(incident_id: int | None) -> None:
+    inc = None
+    if incident_id is not None:
+        try:
+            inc = api.incident(incident_id)
+        except ui.ApiErreur:
+            return
+    st.markdown(ui.html_parcours(inc), unsafe_allow_html=True)
+
+
+cible = etat.selection
+if cible is None:
+    try:
+        recents = api.incidents(1)
+        cible = recents[0]["id"] if recents else None
+    except ui.ApiErreur:
+        cible = None
+
+bloc_parcours(cible)
+afficher_message()
+
+gauche, droite = st.columns([1, 2], gap="medium")
 with gauche:
-    liste_incidents()
+    with st.container(border=True, key="signaler"):
+        signaler()
+    with st.container(border=True, key="incidents"):
+        liste_incidents()
 
 with droite:
-    afficher_message()
-    cible = etat.selection
     if cible is None:
-        try:
-            recents = api.incidents(1)
-            cible = recents[0]["id"] if recents else None
-        except ui.ApiErreur:
-            cible = None
-    if cible is None:
-        st.markdown("### Aucun incident sélectionné")
-        st.caption("Envoyez une alerte, ou injectez une panne puis envoyez l'alerte qui va avec.")
+        st.markdown("### Aucun incident pour l'instant")
+        st.caption("Signalez un problème à gauche : l'enquête s'affichera ici, en direct.")
+        st.markdown(ui.svg_carte(None), unsafe_allow_html=True)
     else:
         inc = charger(cible)
         etat.signature = signature(inc)
@@ -333,3 +370,5 @@ with droite:
                 raisonnement(cible)
             with onglet_rapport:
                 rapport(cible)
+
+chiffres()
