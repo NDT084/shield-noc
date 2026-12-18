@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Intranet · École Teranga</title>
+<link rel="icon" href="logo.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <img src="logo.svg" alt="" width="44" height="44">
+  <div><strong>École Teranga</strong><span>Intranet des étudiants et du personnel</span></div>
+  <p class="etat">Site en ligne <span id="temps"></span></p>
+</header>
+<main>
+  <section class="une">
+    <h1>Bonjour, bienvenue sur l'intranet</h1>
+    <p>Emplois du temps, annonces et contacts au même endroit.</p>
+  </section>
+  <section>
+    <h2>Emploi du temps, lundi</h2>
+    <table>
+      <thead><tr><th>Heure</th><th>Cours</th><th>Salle</th></tr></thead>
+      <tbody>
+        <tr><td>08:00</td><td>Réseaux et routage</td><td>B12</td></tr>
+        <tr><td>10:15</td><td>Administration Linux</td><td>Labo 2</td></tr>
+        <tr><td>14:00</td><td>Bases de données</td><td>A04</td></tr>
+        <tr><td>16:00</td><td>Projet en équipe</td><td>Labo 1</td></tr>
+      </tbody>
+    </table>
+  </section>
+  <section>
+    <h2>Annonces</h2>
+    <ul>
+      <li><b>Rattrapages :</b> les listes sont affichées au secrétariat.</li>
+      <li><b>Bibliothèque :</b> ouverte le samedi matin.</li>
+      <li><b>Labo 2 :</b> pensez à éteindre les postes le soir.</li>
+    </ul>
+  </section>
+  <section>
+    <h2>Contacts</h2>
+    <dl>
+      <dt>Scolarité</dt><dd>Bureau 3</dd>
+      <dt>Service informatique</dt><dd>Bureau 7</dd>
+      <dt>Bibliothèque</dt><dd>Bâtiment C</dd>
+    </dl>
+  </section>
+</main>
+<footer>École fictive, créée pour la démonstration du projet SHIELD. Page servie par Nginx (target-web).</footer>
+<script src="temps.js"></script>
+</body>
+</html>

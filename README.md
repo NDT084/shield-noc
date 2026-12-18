@@ -30,6 +30,7 @@ shield-noc/
 ├── agent/                 FastAPI, boucle de tool calling, outils, SQLite, tests pytest
 ├── injector/              scripts inject / restore / lab-status + serveur de remise en état
 ├── targets/web            Nginx (target-web, 172.20.0.10)
+├── targets/poste          poste de l'employé, http://localhost:8080
 ├── targets/dns            dnsmasq (target-dns, 172.20.0.53, zone lab.local)
 ├── scripts/e2e.sh         test de bout en bout des 4 pannes
 ├── ui/                  SHIELD Console (Streamlit), http://localhost:8501
@@ -43,6 +44,7 @@ shield-noc/
 |---|---|---|---|
 | target-web | 172.20.0.10 | Nginx, `web.lab.local`, port 80 | NET_ADMIN (pour les pannes iptables / tc) |
 | target-dns | 172.20.0.53 | dnsmasq, zone `lab.local` | NET_ADMIN |
+| shield-poste | 172.20.0.170 | ouvre `web.lab.local` sur http://localhost:8080 | aucune capacité Linux, utilisateur non root |
 | shield-injector | 172.20.0.200 | injecte et répare les pannes | socket Docker (labo uniquement) |
 | shield-agent | 172.20.0.100 | API sur http://localhost:8000 | aucune capacité Linux, utilisateur non root, pas de socket Docker |
 | shield-console | 172.20.0.150 | console sur http://localhost:8501 | aucune capacité Linux, utilisateur non root, parle seulement à l'API |
@@ -63,6 +65,13 @@ docker compose ps
 
 Puis ouvrir la console : **http://localhost:8501**. La documentation interactive de l'API
 reste sur http://localhost:8000/docs.
+
+## Voir la panne dans un navigateur
+
+**http://localhost:8080** joue le rôle du PC d'un employé. La visite passe par le DNS du labo,
+puis par le site (l'intranet d'une école fictive). Quand une panne est injectée, recharger la
+page avec F5 : elle ne s'ouvre plus, ou très lentement. Une fois la correction validée, la page
+d'erreur réessaie toute seule et le site revient.
 
 ## SHIELD Console
 

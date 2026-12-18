@@ -38,6 +38,25 @@ services:
     volumes:
       - lab-logs:/var/log/shield
 
+  # --- Poste de l'employé ----------------------------------------------------
+  # http://localhost:8080 : ouvre web.lab.local en passant par le DNS du labo, comme un PC
+  # du réseau. Sert seulement à voir les pannes dans un navigateur.
+  poste:
+    build: ./targets/poste
+    container_name: shield-poste
+    hostname: poste
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:8080:8080"   # joignable depuis ce PC seulement
+    networks:
+      labnet:
+        ipv4_address: 172.20.0.170
+    depends_on:
+      - target-web
+      - target-dns
+
   # --- Injecteur de pannes ---------------------------------------------------
   # Agit sur les cibles via le socket Docker (docker stop / docker exec).
   # Réservé au labo : ce socket donne le contrôle de Docker sur la machine hôte.
