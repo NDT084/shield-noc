@@ -7,7 +7,7 @@ from shield import tools
 from shield.config import Settings
 from shield.runner import executer, tronquer
 from shield.tools import (ContexteOutil, analyser_dig, analyser_ping, appeler_outil,
-                          resoudre_cible, schemas_anthropic)
+                          resoudre_cible, schemas_outils)
 
 from .conftest import (SORTIE_DIG_OK, SORTIE_DIG_REFUSE, SORTIE_PING_KO, SORTIE_PING_NETEM,
                        SORTIE_PING_OK)
@@ -65,10 +65,10 @@ def test_arguments_refuses(nom, args):
 
 
 def test_schemas_pour_api():
-    noms = {s["name"] for s in schemas_anthropic()}
+    noms = {s["name"] for s in schemas_outils()}
     assert noms == {"ping", "traceroute", "dns_lookup", "scan_ports", "lire_logs",
                     "proposer_correction"}
-    for s in schemas_anthropic():
+    for s in schemas_outils():
         assert s["input_schema"]["type"] == "object"
         assert s["input_schema"].get("additionalProperties") is False
 

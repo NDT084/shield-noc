@@ -315,8 +315,8 @@ OUTILS: dict[str, Outil] = {
 }
 
 
-def schemas_anthropic() -> list[dict]:
-    """Définitions d'outils au format de l'API Messages."""
+def schemas_outils() -> list[dict]:
+    """Définitions d'outils (nom, description, schéma des arguments)."""
     defs = []
     for o in OUTILS.values():
         schema = o.modele.model_json_schema()

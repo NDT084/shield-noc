@@ -88,8 +88,7 @@ with st.container(key="bandeau"):
                 "</div></div>", unsafe_allow_html=True)
     try:
         s = api.sante()
-        moteur = {"anthropic": "Claude", "groq": "Groq"}.get(s.get("mode_llm"),
-                                                           "simulation hors ligne")
+        moteur = "Groq" if s.get("mode_llm") == "groq" else "simulation hors ligne"
         b2.success(f"Agent en ligne · {moteur}", icon=":material/check_circle:")
     except ui.ApiErreur as exc:
         b2.error(f"{exc} Lancez le labo avec `docker compose up -d`.", icon=":material/error:")

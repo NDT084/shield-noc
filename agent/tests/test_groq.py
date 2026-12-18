@@ -13,30 +13,25 @@ import pytest
 from shield.agent import _contenu_resultat, diagnostiquer
 from shield.config import Settings
 from shield.groq_client import (ClientGroq, ErreurGroq, _duree_s, messages_groq, outils_groq,
-                                reponse_anthropic)
-from shield.tools import schemas_anthropic
+                                reponse_traduite)
+from shield.tools import schemas_outils
 
 
 # --------------------------------------------------------------------------
 # Choix du fournisseur
 # --------------------------------------------------------------------------
-@pytest.mark.parametrize("groq, anthropic, attendu", [
-    ("gsk_x", "", "groq"),
-    ("", "sk-ant-x", "anthropic"),
-    ("gsk_x", "sk-ant-x", "groq"),
-    ("", "", "simulation"),
-    ("  ", "", "simulation"),
+@pytest.mark.parametrize("groq, attendu", [
+    ("gsk_x", "groq"),
+    ("", "simulation"),
+    ("  ", "simulation"),
 ])
-def test_auto_choisit_selon_les_cles(monkeypatch, groq, anthropic, attendu):
+def test_auto_choisit_selon_la_cle(monkeypatch, groq, attendu):
     monkeypatch.setenv("GROQ_API_KEY", groq)
-    monkeypatch.setenv("ANTHROPIC_API_KEY", anthropic)
     assert Settings(llm_mode="auto").mode_effectif == attendu
 
 
 def test_mode_force_et_modele_effectif(monkeypatch):
     monkeypatch.setenv("GROQ_API_KEY", "gsk_x")
-    s = Settings(llm_mode="anthropic", model="claude-opus-5-5", groq_model="openai/gpt-oss-20b")
-    assert s.mode_effectif == "anthropic" and s.modele_effectif == "claude-opus-5-5"
     s = Settings(llm_mode="Groq", groq_model="openai/gpt-oss-20b")
     assert s.mode_effectif == "groq" and s.modele_effectif == "openai/gpt-oss-20b"
     assert Settings(llm_mode="simulation").modele_effectif == "simulation"
@@ -51,7 +46,7 @@ def test_modele_groq_par_defaut(monkeypatch):
 # Traduction des formats
 # --------------------------------------------------------------------------
 def test_outils_au_format_groq_sans_titres():
-    outils = outils_groq(schemas_anthropic())
+    outils = outils_groq(schemas_outils())
     assert [o["function"]["name"] for o in outils][:2] == ["ping", "traceroute"]
     assert all(o["type"] == "function" for o in outils)
     assert '"title"' not in json.dumps(outils)
@@ -77,8 +72,8 @@ def test_historique_traduit():
                        "content": "<resultat_outil>{}</resultat_outil>"}
 
 
-def test_reponse_traduite():
-    rep = reponse_anthropic({
+def test_traduction_de_la_reponse():
+    rep = reponse_traduite({
         "model": "openai/gpt-oss-120b",
         "choices": [{"finish_reason": "tool_calls", "message": {
             "content": None,
@@ -90,13 +85,13 @@ def test_reponse_traduite():
     assert rep.content[0].input == {"host": "target-web", "ports": [80]}
     assert (rep.usage.input_tokens, rep.usage.output_tokens) == (1200, 80)
 
-    fin = reponse_anthropic({"choices": [{"finish_reason": "stop",
+    fin = reponse_traduite({"choices": [{"finish_reason": "stop",
                                           "message": {"content": "CAUSE PROBABLE : x"}}]})
     assert fin.stop_reason == "end_turn" and fin.content[0].text == "CAUSE PROBABLE : x"
 
 
 def test_arguments_illisibles_donnent_un_dict_vide():
-    rep = reponse_anthropic({"choices": [{"finish_reason": "tool_calls", "message": {
+    rep = reponse_traduite({"choices": [{"finish_reason": "tool_calls", "message": {
         "tool_calls": [{"id": "c1", "function": {"name": "ping", "arguments": "{pas du json"}}]}}]})
     assert rep.content[0].input == {}
 
@@ -104,7 +99,7 @@ def test_arguments_illisibles_donnent_un_dict_vide():
 def test_resultat_compacte_pour_groq():
     res = {"cible": "target-web", "verdict": "joignable", "sortie_brute": "x" * 5000}
     assert "sortie_brute" not in _contenu_resultat(res, "groq")
-    assert "sortie_brute" in _contenu_resultat(res, "anthropic")
+    assert "sortie_brute" in _contenu_resultat(res, "simulation")
     long = {"lignes": ["y" * 300] * 20}
     assert len(_contenu_resultat(long, "groq")) < 1700
 
@@ -154,7 +149,7 @@ def test_requete_envoyee():
     faux = FauxGroq([_ok("rien à signaler")])
     client, _ = _client(faux)
     client.beta.messages.create(model="openai/gpt-oss-120b", max_tokens=8000, system="SYS",
-                                tools=schemas_anthropic(), reasoning_effort="low",
+                                tools=schemas_outils(), reasoning_effort="low",
                                 messages=[{"role": "user", "content": "Alerte"}])
     url, entetes, corps = faux.requetes[0]
     assert url == "https://api.groq.com/openai/v1/chat/completions"

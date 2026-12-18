@@ -16,12 +16,9 @@ from typing import Any
 from .config import Settings, get_settings
 from .db import Database, maintenant
 from .prompts import SYSTEM_PROMPT
-from .tools import ContexteOutil, appeler_outil, resultat_pour_llm, schemas_anthropic
+from .tools import ContexteOutil, appeler_outil, resultat_pour_llm, schemas_outils
 
 log = logging.getLogger("shield.agent")
-
-BETA_FALLBACK = "server-side-fallback-2026-07-01"
-
 
 # Avec Groq (offre gratuite limitée en jetons par minute), les résultats d'outils sont
 # envoyés sans la sortie brute des commandes quand l'analyse est déjà faite, et plus courts.
@@ -70,35 +67,23 @@ def _relancer(messages: list[dict], texte: str = RELANCE_REPONSE_VIDE) -> None:
 
 
 def creer_client(settings: Settings) -> Any:
-    if settings.mode_effectif == "simulation":
-        from .simulation import ClientSimule
-        return ClientSimule()
     if settings.mode_effectif == "groq":
         from .groq_client import ClientGroq
         return ClientGroq(os.environ.get("GROQ_API_KEY", ""),
                           modele_secours=settings.groq_model_secours)
-    import anthropic  # clé lue dans ANTHROPIC_API_KEY
-    return anthropic.Anthropic(max_retries=2, timeout=45)
+    from .simulation import ClientSimule
+    return ClientSimule()
 
 
 def _appel_llm(client: Any, settings: Settings, messages: list) -> Any:
-    kwargs: dict[str, Any] = dict(
-        model=settings.model,
+    return client.beta.messages.create(
+        model=settings.modele_effectif,
         max_tokens=settings.max_tokens,
         system=SYSTEM_PROMPT,
-        tools=schemas_anthropic(),
+        tools=schemas_outils(),
         messages=messages,
+        reasoning_effort=settings.effort,
     )
-    if settings.mode_effectif == "groq":
-        kwargs["model"] = settings.groq_model
-        kwargs["reasoning_effort"] = settings.effort
-        return client.beta.messages.create(**kwargs)
-    if settings.mode_effectif == "anthropic":
-        kwargs["output_config"] = {"effort": settings.effort}
-        # Repli côté serveur si le modèle décline une requête (refus de sécurité)
-        kwargs["betas"] = [BETA_FALLBACK]
-        kwargs["fallbacks"] = "default"
-    return client.beta.messages.create(**kwargs)
 
 
 def _contenu_resultat(res: dict, mode: str) -> str:
@@ -170,9 +155,6 @@ def diagnostiquer(incident_id: int, db: Database, settings: Settings | None = No
                             incident_id, reflexions, REFLEXIONS_MAX)
                 messages.append({"role": "assistant", "content": reponse.content})
                 messages.append({"role": "user", "content": RELANCE_REFLEXION})
-                continue
-            if reponse.stop_reason == "pause_turn":
-                messages.append({"role": "assistant", "content": reponse.content})
                 continue
             if reponse.stop_reason != "tool_use":
                 textes = [b.text for b in reponse.content if getattr(b, "type", None) == "text"]

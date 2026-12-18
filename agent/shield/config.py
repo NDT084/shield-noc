@@ -15,14 +15,13 @@ def _int(name: str, default: int) -> int:
         return default
 
 
-MODES_LLM = ("anthropic", "groq", "simulation")
+MODES_LLM = ("groq", "simulation")
 
 
 @dataclass(frozen=True)
 class Settings:
     # LLM
     llm_mode: str = field(default_factory=lambda: os.environ.get("SHIELD_LLM", "auto"))
-    model: str = field(default_factory=lambda: os.environ.get("SHIELD_MODEL", "claude-opus-5-5"))
     groq_model: str = field(default_factory=lambda: os.environ.get(
         "SHIELD_GROQ_MODEL", "openai/gpt-oss-120b"))
     # Modèle Groq utilisé si le premier échoue ou atteint sa limite (vide = pas de repli)
@@ -48,26 +47,19 @@ class Settings:
 
     @property
     def mode_effectif(self) -> str:
-        """groq, anthropic ou simulation.
-
-        auto : Groq si GROQ_API_KEY est présente, sinon Claude si ANTHROPIC_API_KEY
-        est présente, sinon simulation. Pour forcer Claude alors que les deux clés
-        sont là : SHIELD_LLM=anthropic.
-        """
+        """groq ou simulation. auto : Groq si GROQ_API_KEY est présente, sinon simulation."""
         mode = self.llm_mode.strip().lower()
         if mode in MODES_LLM:
             return mode
         if os.environ.get("GROQ_API_KEY", "").strip():
             return "groq"
-        if os.environ.get("ANTHROPIC_API_KEY", "").strip():
-            return "anthropic"
         return "simulation"
 
     @property
     def modele_effectif(self) -> str:
         """Nom du modèle réellement utilisé, pour les incidents et /sante."""
-        return {"anthropic": self.model, "groq": self.groq_model}.get(self.mode_effectif,
-                                                                      "simulation")
+        return self.groq_model if self.mode_effectif == "groq" else "simulation"
+
 
 # Noms connus du labo, résolus localement (pas de dépendance au DNS pour cibler un hôte)
 LAB_HOSTS: dict[str, str] = {

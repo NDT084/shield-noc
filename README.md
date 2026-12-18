@@ -55,7 +55,7 @@ avec WSL 2. Le premier `build` a besoin d'Internet (images et paquets).
 
 ```bash
 cp .env.example .env          # PowerShell : Copy-Item .env.example .env
-# Facultatif : mettre GROQ_API_KEY (gratuit) ou ANTHROPIC_API_KEY dans .env.
+# Facultatif : mettre GROQ_API_KEY (gratuit) dans .env.
 # Sans clé, l'agent tourne en mode simulation.
 docker compose up -d --build
 docker compose ps
@@ -214,11 +214,12 @@ bash scripts/e2e.sh        # Windows : dans Git Bash ou WSL
 Pour chaque panne : remise à zéro, injection, alerte, diagnostic, validation, re-test.
 Le script affiche la durée du diagnostic et le nombre d'appels d'outils de chaque cas.
 
-## Moteur : Groq, Claude ou simulation
+## Moteur : Groq ou simulation
 
-- `SHIELD_LLM=auto` (défaut) : Groq si `GROQ_API_KEY` est remplie, sinon Claude si
-  `ANTHROPIC_API_KEY` est remplie, sinon simulation. Groq passe en premier parce qu'il est
-  gratuit ; pour utiliser Claude alors que les deux clés sont là, mettre `SHIELD_LLM=anthropic`.
+SHIELD n'utilise que des services gratuits et n'entraîne aucun modèle : un modèle ouvert,
+hébergé par Groq, reçoit de bons outils réseau. Le PC n'a pas besoin de carte graphique.
+
+- `SHIELD_LLM=auto` (défaut) : Groq si `GROQ_API_KEY` est remplie, sinon simulation.
 - `SHIELD_LLM=groq` : modèle ouvert hébergé par Groq, offre gratuite. Modèle par défaut
   `openai/gpt-oss-120b`, réglable avec `SHIELD_GROQ_MODEL` (`openai/gpt-oss-20b` est plus
   léger). L'API de Groq est compatible OpenAI ; l'agent l'appelle sans bibliothèque en plus.
@@ -227,15 +228,11 @@ Le script affiche la durée du diagnostic et le nombre d'appels d'outils de chaq
   (défaut `qwen/qwen3.8-27b`, vide pour désactiver). La bascule est notée dans les étapes
   de l'incident et le rapport cite les deux modèles. Pas de repli si la clé est refusée ou
   sans Internet : un autre modèle de Groq n'y changerait rien.
-- `SHIELD_LLM=anthropic` : Claude. `SHIELD_MODEL` (défaut `claude-opus-5-5`) et
-  `SHIELD_EFFORT` (défaut `low`) se règlent dans `.env`. Le repli côté serveur
-  (`fallbacks: "default"`) est activé : si le modèle décline une requête, l'API la rejoue sur
-  un modèle de repli dans le même appel.
 - `SHIELD_LLM=simulation` : moteur déterministe hors ligne qui suit la même méthode de bas en
   haut avec les vrais outils. Il sert aux tests sans clé, à la démo de secours si Internet
   lâche, et de point de comparaison pour les mesures.
 - `SHIELD_TIME_BUDGET_S` (60 s) et `SHIELD_MAX_TOOL_CALLS` (15) plafonnent l'enquête.
-  `SHIELD_EFFORT` sert aussi à Groq (`low`, `medium` ou `high`).
+  `SHIELD_EFFORT` règle l'effort de raisonnement (`low`, `medium` ou `high`).
 
 ### Limites de l'offre gratuite de Groq
 
@@ -282,7 +279,7 @@ docker compose exec ui pytest
 docker compose run --rm telegram pytest
 ```
 
-120 tests : validation des arguments, refus des cibles hors labo, analyse des sorties de
+118 tests : validation des arguments, refus des cibles hors labo, analyse des sorties de
 ping et dig, lecture des logs, boucle complète sur les 4 pannes avec le moteur simulé,
 API (alerte, validation, double validation refusée, refus, rapport), et fournisseur Groq
 sans réseau (choix du moteur, traduction des messages et des outils, attente sur 429,

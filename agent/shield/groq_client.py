@@ -1,9 +1,9 @@
-"""Client Groq (API compatible OpenAI) présenté avec l'interface du client Anthropic.
+"""Client Groq (API compatible OpenAI) présenté avec l'interface attendue par la boucle.
 
 La boucle de `agent.py` appelle `client.beta.messages.create(...)` et lit des blocs
 `text` / `tool_use`. Ce module traduit dans les deux sens :
-messages et outils au format Anthropic -> format chat.completions de Groq,
-réponse Groq -> blocs au format Anthropic. La boucle reste donc identique.
+messages et outils au format de la boucle -> format chat.completions de Groq,
+réponse Groq -> blocs lus par la boucle, la même que pour le moteur simulé.
 
 Aucune dépendance en plus : l'appel HTTP passe par la bibliothèque standard.
 L'offre gratuite de Groq est limitée (requêtes par minute et par jour, jetons par
@@ -115,7 +115,7 @@ def envoyer_urllib(url: str, entetes: dict, corps: bytes, timeout: float
 
 
 # --------------------------------------------------------------------------
-# Traduction Anthropic -> Groq
+# Traduction boucle -> Groq
 # --------------------------------------------------------------------------
 def _sans_titres(schema: Any) -> Any:
     """Retire les champs "title" ajoutés par Pydantic : des jetons en moins à chaque appel."""
@@ -126,11 +126,11 @@ def _sans_titres(schema: Any) -> Any:
     return schema
 
 
-def outils_groq(outils_anthropic: list[dict]) -> list[dict]:
+def outils_groq(outils: list[dict]) -> list[dict]:
     return [{"type": "function", "function": {
         "name": o["name"], "description": o["description"],
         "parameters": _sans_titres(o["input_schema"]),
-    }} for o in outils_anthropic]
+    }} for o in outils]
 
 
 def _attr(bloc: Any, nom: str, defaut: Any = None) -> Any:
@@ -175,9 +175,9 @@ def messages_groq(system: str, messages: list[dict]) -> list[dict]:
 
 
 # --------------------------------------------------------------------------
-# Traduction Groq -> Anthropic
+# Traduction Groq -> boucle
 # --------------------------------------------------------------------------
-def reponse_anthropic(donnees: dict) -> SimpleNamespace:
+def reponse_traduite(donnees: dict) -> SimpleNamespace:
     choix = (donnees.get("choices") or [{}])[0]
     message = choix.get("message") or {}
     blocs: list[SimpleNamespace] = []
@@ -277,7 +277,7 @@ class _Messages:
 
 
 class ClientGroq:
-    """Même interface que le client Anthropic pour la boucle : client.beta.messages.create."""
+    """Interface attendue par la boucle : client.beta.messages.create."""
 
     def __init__(self, api_key: str, base_url: str = URL_GROQ, timeout: float = 45,
                  attente_max_s: float = 30, essais: int = 3,
@@ -332,7 +332,7 @@ class ClientGroq:
         if model.startswith("openai/gpt-oss"):
             corps["reasoning_effort"] = reasoning_effort if reasoning_effort in EFFORTS_GROQ else "low"
             corps["include_reasoning"] = False  # raisonnement interne inutile ici
-        return reponse_anthropic(self._poster("/chat/completions", corps, secours_dispo))
+        return reponse_traduite(self._poster("/chat/completions", corps, secours_dispo))
 
     def _poster(self, chemin: str, corps: dict, secours_dispo: bool = False) -> dict:
         attente_max = min(self.attente_max_s, ATTENTE_AVANT_REPLI_S) if secours_dispo \
@@ -358,7 +358,7 @@ class ClientGroq:
                     continue
                 quand = f"réessayer dans {_attente_lisible(attente)}" if attente else "réessayer plus tard"
                 raise ErreurGroq(f"limite gratuite de Groq atteinte (requêtes ou jetons) : {quand}, "
-                                 "ou passer SHIELD_LLM=simulation (ou anthropic) dans .env.",
+                                 "ou passer SHIELD_LLM=simulation dans .env.",
                                  repli="limite gratuite atteinte")
             if statut in (401, 403):
                 raise ErreurGroq("clé Groq refusée : vérifier GROQ_API_KEY dans .env.")

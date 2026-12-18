@@ -1,6 +1,6 @@
 """Client LLM simulé, déterministe et hors ligne.
 
-Il expose la même interface que le client Anthropic utilisé par la boucle
+Il expose la même interface que le client Groq utilisé par la boucle
 (`client.beta.messages.create(...)`) et suit la méthode de bas en haut avec de
 vraies exécutions d'outils. Usages : tests sans clé API, démo de secours sans
 Internet, base de comparaison pour les mesures.

@@ -1,4 +1,4 @@
-"""Statut d'un incident à plusieurs corrections, décision unique, client Claude."""
+"""Statut d'un incident à plusieurs corrections, décision unique, choix du client."""
 import pytest
 
 from shield import corrections
@@ -6,6 +6,8 @@ from shield.agent import creer_client
 from shield.config import Settings
 from shield.corrections import CorrectionRefusee, refuser, statut_incident, valider
 from shield.db import Database
+from shield.groq_client import ClientGroq
+from shield.simulation import ClientSimule
 
 
 class _Reponse:
@@ -86,8 +88,8 @@ def test_decision_unique(db, injecteur):
     assert db.correction(a)["decide_par"] == "console"
 
 
-def test_client_claude_cree(monkeypatch):
-    anthropic = pytest.importorskip("anthropic")
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "cle-de-test")
-    client = creer_client(Settings(llm_mode="anthropic"))
-    assert isinstance(client, anthropic.Anthropic)
+def test_client_cree_selon_le_mode(monkeypatch):
+    monkeypatch.setenv("GROQ_API_KEY", "cle-de-test")
+    client = creer_client(Settings(llm_mode="auto", groq_model_secours="secours"))
+    assert isinstance(client, ClientGroq) and client.modele_secours == "secours"
+    assert isinstance(creer_client(Settings(llm_mode="simulation")), ClientSimule)

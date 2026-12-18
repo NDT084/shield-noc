@@ -112,7 +112,7 @@ services:
   # --- Bot Telegram (@shield_noc_isi2026_bot) ----------------------------------
   # Envoie les incidents au chat TELEGRAM_CHAT_ID avec les boutons Valider et Refuser.
   # Comme la console, il parle seulement à l'API de l'agent. Il reçoit uniquement ses
-  # variables (pas la clé Anthropic ni FIX_TOKEN). Sans jeton, il s'arrête proprement.
+  # variables (ni la clé Groq ni FIX_TOKEN). Sans jeton, il s'arrête proprement.
   telegram:
     build: ./telegram-bot
     container_name: shield-telegram
