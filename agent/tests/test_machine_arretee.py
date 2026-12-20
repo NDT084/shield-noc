@@ -103,3 +103,12 @@ def test_simulation_conteneur_dns_arrete(db, faux_labo):
                         Settings(llm_mode="simulation"))
     assert [(c["action"], c["cible"]) for c in inc["corrections"]] == [
         ("redemarrer_conteneur", "target-dns")]
+
+
+@pytest.mark.parametrize("panne", ["netem-dns", "netem-dns-perdu"])  # perdu : la résolution échoue
+def test_simulation_serveur_dns_lent(db, faux_labo, panne):
+    faux_labo["panne"] = panne
+    inc = diagnostiquer(db.creer_incident("Le site est très lent", "api"), db,
+                        Settings(llm_mode="simulation"))
+    assert [(c["action"], c["cible"]) for c in inc["corrections"]] == [
+        ("supprimer_netem", "target-dns")]

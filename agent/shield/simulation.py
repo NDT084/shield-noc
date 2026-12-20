@@ -121,11 +121,21 @@ def prochaine_etape(h: list[tuple[str, dict, dict]], cible: str) -> SimpleNamesp
                          _outil("dns_lookup", {"domaine": "web.lab.local", "type": "A"})],
                         "tool_use")
     dns = faits["dns_lookup"]
+    pings_dns = [r for n, a, r in h if n == "ping" and a.get("host") == "target-dns"]
+    if not pings_dns:
+        return _reponse([_texte("Le serveur DNS est-il joignable, sans perte ni lenteur ?"),
+                         _outil("ping", {"host": "target-dns", "count": 4})], "tool_use")
+    if pings_dns[-1].get("verdict") == "degrade":
+        # Avant de juger la résolution : un paquet perdu suffit à la faire échouer
+        lien = pings_dns[-1]
+        return _reponse([
+            _texte("Le serveur DNS répond, mais avec des pertes ou une forte latence."),
+            _outil("proposer_correction", {
+                "cause": "lien vers target-dns dégradé (latence ou pertes de paquets)",
+                "action": "supprimer_netem", "cible": "target-dns",
+                "justification": f"ping target-dns : perte {lien.get('perte_pct')} %, "
+                                 f"RTT moyen {lien.get('rtt_moyen_ms')} ms"})], "tool_use")
     if dns.get("verdict") != "ok":
-        pings_dns = [r for n, a, r in h if n == "ping" and a.get("host") == "target-dns"]
-        if not pings_dns:
-            return _reponse([_texte("La résolution échoue. Le serveur DNS est-il joignable ?"),
-                             _outil("ping", {"host": "target-dns", "count": 4})], "tool_use")
         if pings_dns[-1].get("verdict") == "injoignable":
             return _reponse([_texte("Le serveur DNS lui-même est injoignable."),
                              _outil("proposer_correction", {

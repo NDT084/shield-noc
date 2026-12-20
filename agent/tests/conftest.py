@@ -53,11 +53,13 @@ def faux_labo(monkeypatch):
                 return Resultat(1, SORTIE_PING_KO.replace("172.20.0.10", cible))
             if panne == "container-down" and cible == "172.20.0.10":
                 return Resultat(1, SORTIE_PING_KO)
+            if panne in ("netem-dns", "netem-dns-perdu") and cible == "172.20.0.53":
+                return Resultat(0, SORTIE_PING_NETEM.replace("172.20.0.10", cible))
             if panne == "netem" and cible == "172.20.0.10":
                 return Resultat(0, SORTIE_PING_NETEM)
             return Resultat(0, SORTIE_PING_OK.replace("172.20.0.10", cible))
         if binaire == "dig":
-            if panne in ("dns-down", "dns-container-down"):
+            if panne in ("dns-down", "dns-container-down", "netem-dns-perdu"):
                 return Resultat(9, SORTIE_DIG_REFUSE)
             return Resultat(0, SORTIE_DIG_OK)
         return Resultat(0, "traceroute to x\n 1  172.20.0.10  0.1 ms\n")
