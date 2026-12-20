@@ -272,7 +272,7 @@ par minute. Les limites exactes du compte sont sur https://console.groq.com/sett
   et plafonne la réponse à 2 048 jetons.
 - Les limites sont comptées par modèle : le modèle de secours a les siennes.
 - Si Groq répond « trop de requêtes » (429), l'agent attend si c'est 5 s au plus, sinon il passe
-  au modèle de secours. Sur ce dernier (ou sans secours), il attend jusqu'à 30 s
+  au modèle de secours. Sur ce dernier (ou sans secours), il attend jusqu'à 60 s
   puis réessaie. Au-delà, l'incident passe en échec avec un message clair : « limite gratuite
   de Groq atteinte… ». `.env.example` met `SHIELD_TIME_BUDGET_S=120` pour laisser le temps de ces attentes.
 - Les attentes comptent dans la durée du diagnostic : pour les mesures, espacer les cas
@@ -304,7 +304,7 @@ docker compose exec ui pytest
 docker compose run --rm telegram pytest
 ```
 
-121 tests : validation des arguments, refus des cibles hors labo, analyse des sorties de
+122 tests : validation des arguments, refus des cibles hors labo, analyse des sorties de
 ping et dig, lecture des logs, boucle complète sur les 4 pannes avec le moteur simulé,
 API (alerte, validation, double validation refusée, refus, rapport), et fournisseur Groq
 sans réseau (choix du moteur, traduction des messages et des outils, attente sur 429,
@@ -312,7 +312,7 @@ repli sur le modèle de secours,
 erreurs en français, boucle complète avec un faux Groq).
 Côté console, 34 tests : rapport PDF, étapes du parcours, carte du labo, lecture du diagnostic, chronologie des outils, messages d'erreur de
 l'API, et la page elle-même avec une fausse API (affichage, Valider, Envoyer l'alerte).
-Côté bot Telegram, 40 tests sans réseau, avec une fausse API et un faux Telegram : message
+Côté bot Telegram, 52 tests sans réseau, avec une fausse API et un faux Telegram : message
 d'incident, boutons, pas de doublon, valider, refuser, double clic, clic d'un autre chat
 refusé, API injoignable, `/start`, démarrage sans jeton, jeton masqué dans les logs.
 

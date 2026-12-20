@@ -536,6 +536,19 @@ def test_secours_limite_par_minute_attendu():
     assert _modeles(faux) == [GROS, PETIT, PETIT] and attentes == [20.5]
 
 
+def test_secours_attendu_une_minute_mais_pas_plus():
+    # Incident 53 : Groq demandait 31 s, l'agent abandonnait à 30 s
+    faux = FauxGroq([(429, {"retry-after": "840"}, LIMITE), (429, {"retry-after": "31"}, LIMITE),
+                     _ok("ok")])
+    client, attentes = _client(faux, modele_secours=PETIT)
+    assert _creer(client).content[0].text == "ok" and attentes == [31.5]
+    faux = FauxGroq([(429, {"retry-after": "840"}, LIMITE), (429, {"retry-after": "61"}, LIMITE)])
+    client, attentes = _client(faux, modele_secours=PETIT)
+    with pytest.raises(ErreurGroq, match="limite gratuite"):
+        _creer(client)
+    assert attentes == []
+
+
 @pytest.mark.parametrize("statut, corps", [
     (401, b'{"error":{"message":"Invalid API Key"}}'),
     (400, b'{"error":{"message":"context too long","code":"bad"}}'),

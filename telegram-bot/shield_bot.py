@@ -11,6 +11,7 @@ les deux images sont construites séparément, d'où la copie.
 from __future__ import annotations
 
 import html
+import json
 import logging
 import os
 import re
@@ -193,6 +194,7 @@ _RUBRIQUES = {
     "correction": r"CORRECTION PROPOS[ÉE]E",
 }
 
+IP_SITE = "172.20.0.10"  # target-web, le site de l'école
 LONGUEUR_RUBRIQUE = 500  # un message Telegram fait 4096 caractères au plus
 
 
@@ -237,8 +239,68 @@ def derniere_correction(inc: dict) -> dict | None:
     return corrections[-1] if corrections else None
 
 
+def _tests_bons(inc: dict) -> bool:
+    """Vrai si les outils prouvent que le site marche : DNS bon, port 80 ouvert, aucun test mauvais."""
+    dns_ok = web_ok = False
+    for appel in inc.get("appels_outils") or []:
+        outil = appel.get("outil")
+        if outil not in ("ping", "dns_lookup", "scan_ports"):
+            continue
+        try:
+            res = json.loads(appel.get("sortie") or "")
+        except (TypeError, ValueError):
+            return False
+        if not appel.get("succes") or not isinstance(res, dict):
+            return False
+        if outil == "ping" and res.get("verdict") != "joignable":
+            return False
+        if outil == "dns_lookup":
+            if res.get("verdict") != "ok":
+                return False
+            dns_ok = True
+        if outil == "scan_ports" and res.get("ip") == IP_SITE:
+            port_80 = [p.get("etat") for p in res.get("ports") or [] if p.get("port") == 80]
+            if any(etat != "ouvert" for etat in port_80):
+                return False
+            web_ok = web_ok or bool(port_80)
+    return dns_ok and web_ok
+
+
+def aucune_panne(inc: dict) -> bool:
+    """Tout va bien : l'agent le conclut ET ses tests le prouvent. Au moindre doute, non."""
+    if inc.get("statut") != "diagnostique" or inc.get("corrections"):
+        return False
+    d = analyser_diagnostic(inc.get("diagnostic"))
+    return (bool(re.search(r"\b(?:aucune?|pas de)\s+(?:panne|anomalie|problème|incident|défaut|"
+                           r"dysfonctionnement)", d.get("cause", ""), re.I))
+            and bool(re.match(r"\W*aucune", d.get("correction", ""), re.I))
+            and _tests_bons(inc))
+
+
+def limite_ia(inc: dict) -> str | None:
+    """Délai annoncé par Groq (« 31 s », « plus tard ») si sa limite a arrêté l'enquête."""
+    if inc.get("statut") != "echec":
+        return None
+    for etape in reversed(inc.get("etapes") or []):
+        if etape.get("type") == "erreur":
+            texte = etape.get("contenu") or ""
+            if "limite gratuite de Groq atteinte" not in texte:
+                return None
+            m = re.search(r"réessayer (dans [\d.]+ (?:s|min|h))", texte)
+            return m.group(1) if m else "plus tard"
+    return None
+
+
 def texte_incident(inc: dict) -> str:
     """Message envoyé pour un incident dont l'enquête est terminée."""
+    if aucune_panne(inc):
+        lignes = [f"✅ <b>Incident n° {_e(inc.get('id'))}</b> · Tout est correct",
+                  "", f"<b>Alerte :</b> {_e(_court(inc.get('alerte')))}",
+                  "Aucune panne trouvée, rien à réparer."]
+        preuves = analyser_diagnostic(inc.get("diagnostic")).get("preuves")
+        if preuves:
+            lignes.append(f"<b>Preuves :</b> {_e(_court(preuves))}")
+        return "\n".join(lignes)
     statut = STATUTS_INCIDENT.get(inc.get("statut") or "", inc.get("statut") or "inconnu")
     d = analyser_diagnostic(inc.get("diagnostic"))
     lignes = [f"🚨 <b>Incident n° {_e(inc.get('id'))}</b> · {_e(statut)}",
@@ -251,7 +313,10 @@ def texte_incident(inc: dict) -> str:
     if d.get("preuves"):
         lignes.append(f"<b>Preuves :</b> {_e(_court(d['preuves']))}")
     if not d:
-        lignes.append("<i>L'agent n'a pas rendu de conclusion.</i>")
+        delai = limite_ia(inc)
+        lignes.append(f"⏳ L'IA a atteint sa limite gratuite avant de conclure : réessayer {_e(delai)}. "
+                      "Ce n'est pas la preuve d'une panne." if delai
+                      else "<i>L'agent n'a pas rendu de conclusion.</i>")
     c = derniere_correction(inc)
     if c:
         port = f", port {c['port']}" if c.get("port") else ""
@@ -410,8 +475,15 @@ REPONSES_EMPLOYE = {
                "C'est réparé. Vous pouvez réessayer."),
     "suite": ("Teknisiyeŋ bi dina ko seet.",
               "Ce n'est pas encore réglé. Un technicien va regarder."),
+    "correct": ("Lépp baax na, gisuñu benn jafe-jafe. Su jafe-jafe bi desee, waxal teknisiyeŋ bi.",
+                "Tout est correct, aucune panne trouvée. Si le problème continue, prévenez le "
+                "technicien."),
+    "limite": ("Mënuñu woon a jeexal saytu bi. Jéemaatal ci kanam.",
+               "La vérification n'a pas pu se terminer : l'IA a atteint sa limite gratuite. "
+               "Réessayez plus tard ou prévenez le technicien."),
 }
-MARQUES = {"recu": "📨", "attente": "🔎", "repare": "✅", "suite": "🛠️"}
+MARQUES = {"recu": "📨", "attente": "🔎", "repare": "✅", "suite": "🛠️", "correct": "✅",
+           "limite": "⏳"}
 LONGUEUR_ALERTE = 500
 
 
@@ -467,7 +539,12 @@ async def prevenir_employes(bot: Any, api: ApiAgent, suivi: Suivi, chat_technici
         else:
             suivi.signalements.pop(incident_id, None)
             suivi.attente_dite.discard(incident_id)
-            cle = "repare" if statut == "resolu" else "suite"
+            if statut == "resolu":
+                cle = "repare"
+            elif aucune_panne(inc):
+                cle = "correct"
+            else:
+                cle = "limite" if limite_ia(inc) else "suite"
         try:
             await bot.send_message(chat_id, texte_employe(cle, incident_id), parse_mode="HTML")
         except TelegramError as exc:   # bot bloqué par l'employé : le technicien n'est pas gêné

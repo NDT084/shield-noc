@@ -82,6 +82,8 @@ EFFORTS_GROQ = {"low", "medium", "high"}
 # Avec un modèle de secours, on n'attend pas plus longtemps que ça sur une limite par minute :
 # basculer est plus rapide (les limites de Groq sont comptées par modèle).
 ATTENTE_AVANT_REPLI_S = 5
+# Sans autre modèle vers qui basculer : les limites par minute de Groq se libèrent en 60 s au plus.
+ATTENTE_MAX_S = 60
 
 # envoyer(url, entetes, corps, timeout) -> (statut HTTP, entêtes en minuscules, corps)
 Envoyer = Callable[[str, dict, bytes, float], "tuple[int, dict[str, str], bytes]"]
@@ -280,7 +282,7 @@ class ClientGroq:
     """Interface attendue par la boucle : client.beta.messages.create."""
 
     def __init__(self, api_key: str, base_url: str = URL_GROQ, timeout: float = 45,
-                 attente_max_s: float = 30, essais: int = 3,
+                 attente_max_s: float = ATTENTE_MAX_S, essais: int = 3,
                  envoyer: Envoyer | None = None, dormir: Callable[[float], None] = time.sleep,
                  modele_secours: str | None = None):
         self.api_key = (api_key or "").strip()
