@@ -21,7 +21,7 @@ FOND, LIGNE = (241, 245, 249), (203, 213, 225)
 COULEURS = {"green": (22, 128, 84), "orange": (180, 95, 6), "red": (190, 38, 60),
             "blue": (29, 90, 180), "violet": (110, 60, 170), "gray": (95, 107, 124)}
 
-RUBRIQUES = [("cause", "Cause probable"), ("preuves", "Preuves"),
+RUBRIQUES = [("alerte_fr", "Alerte comprise par l'agent"), ("cause", "Cause probable"), ("preuves", "Preuves"),
              ("eliminees", "Hypothèses éliminées"), ("correction", "Correction proposée")]
 
 

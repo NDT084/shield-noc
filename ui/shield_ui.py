@@ -137,6 +137,7 @@ class Api:
 # Mise en forme
 # --------------------------------------------------------------------------
 _RUBRIQUES = {
+    "alerte_fr": r"ALERTE EN FRAN[ÇC]AIS",  # seulement pour une alerte venue de Telegram
     "cause": r"CAUSE PROBABLE",
     "preuves": r"PREUVES",
     "eliminees": r"HYPOTH[ÈE]SES [ÉE]LIMIN[ÉE]ES",

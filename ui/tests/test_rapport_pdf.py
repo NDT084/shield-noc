@@ -62,6 +62,16 @@ def test_echec_explique():
     assert "arrêtée sans conclusion : Limite gratuite de Groq atteinte." in texte
 
 
+def test_alerte_en_wolof_et_sa_traduction():
+    inc = incident_dns()
+    inc["alerte"] = "Sit bi ubbikuwul, dafa yéex, jërëjëf teknisiyeŋ bi"
+    inc["diagnostic"] = "ALERTE EN FRANÇAIS : le site ne s'ouvre pas\n" + inc["diagnostic"]
+    _, texte = _lire(inc)
+    assert inc["alerte"] in texte
+    assert "Alerte comprise par l'agent le site ne s'ouvre pas" in texte
+    assert "le service dnsmasq ne répond plus" in texte
+
+
 def test_tableaux_sur_fond_blanc():
     """La couleur du statut ne doit pas déborder dans les tableaux."""
     inc = incident_dns("resolu", "resolue")

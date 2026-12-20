@@ -304,15 +304,15 @@ docker compose exec ui pytest
 docker compose run --rm telegram pytest
 ```
 
-118 tests : validation des arguments, refus des cibles hors labo, analyse des sorties de
+121 tests : validation des arguments, refus des cibles hors labo, analyse des sorties de
 ping et dig, lecture des logs, boucle complète sur les 4 pannes avec le moteur simulé,
 API (alerte, validation, double validation refusée, refus, rapport), et fournisseur Groq
 sans réseau (choix du moteur, traduction des messages et des outils, attente sur 429,
 repli sur le modèle de secours,
 erreurs en français, boucle complète avec un faux Groq).
-Côté console, 33 tests : rapport PDF, étapes du parcours, carte du labo, lecture du diagnostic, chronologie des outils, messages d'erreur de
+Côté console, 34 tests : rapport PDF, étapes du parcours, carte du labo, lecture du diagnostic, chronologie des outils, messages d'erreur de
 l'API, et la page elle-même avec une fausse API (affichage, Valider, Envoyer l'alerte).
-Côté bot Telegram, 26 tests sans réseau, avec une fausse API et un faux Telegram : message
+Côté bot Telegram, 40 tests sans réseau, avec une fausse API et un faux Telegram : message
 d'incident, boutons, pas de doublon, valider, refuser, double clic, clic d'un autre chat
 refusé, API injoignable, `/start`, démarrage sans jeton, jeton masqué dans les logs.
 
