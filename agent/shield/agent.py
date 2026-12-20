@@ -13,12 +13,14 @@ import re
 import time
 from typing import Any
 
+from .bilan import conclusion_par_les_tests, tests_bons
 from .config import Settings, get_settings
 from .db import Database, maintenant
 from .prompts import CONSIGNE_TELEGRAM, SYSTEM_PROMPT
 from .tools import ContexteOutil, appeler_outil, resultat_pour_llm, schemas_outils
 
 log = logging.getLogger("shield.agent")
+_horloge = time.monotonic  # durée de l'enquête (remplacée dans les tests)
 
 # Avec Groq (offre gratuite limitée en jetons par minute), les résultats d'outils sont
 # envoyés sans la sortie brute des commandes quand l'analyse est déjà faite, et plus courts.
@@ -47,6 +49,12 @@ RELANCE_REFLEXION = ("Tu as écrit ta réflexion au lieu d'appeler un outil. Fai
                      "proposer_correction puis donne ton rapport au format demandé).")
 
 
+# Tous les tests sont bons : inutile de chercher plus loin, chaque appel consomme le quota de Groq.
+DEMANDE_CONCLUSION = ("Les tests sont bons : ping, DNS et port 80. N'appelle plus aucun outil. "
+                      "Donne maintenant ton rapport au format demandé, avec exactement "
+                      "« CAUSE PROBABLE : aucune panne détectée » et « CORRECTION PROPOSÉE : aucune ».")
+
+
 def correction_oubliee(diagnostic: str | None, corrections: list) -> bool:
     """Vrai si le rapport annonce une correction alors qu'aucune n'a été enregistrée."""
     if not diagnostic or corrections:
@@ -64,6 +72,11 @@ def _relancer(messages: list[dict], texte: str = RELANCE_REPONSE_VIDE) -> None:
         dernier["content"] += "\n\n" + texte
     else:
         dernier["content"] = [*dernier["content"], {"type": "text", "text": texte}]
+
+
+def _tout_est_bon(db: Database, incident_id: int) -> bool:
+    inc = db.detail_incident(incident_id)
+    return not inc["corrections"] and tests_bons(inc["appels_outils"], inc["alerte"])
 
 
 def creer_client(settings: Settings) -> Any:
@@ -120,15 +133,16 @@ def diagnostiquer(incident_id: int, db: Database, settings: Settings | None = No
         "content": f"Alerte reçue (source : {inc['source']}) :\n{inc['alerte']}"
                    + ("\n" + CONSIGNE_TELEGRAM if inc["source"] == "telegram" else ""),
     }]
-    debut = time.monotonic()
+    debut = _horloge()
     nb_appels = tokens_in = tokens_out = relances = 0
     correction_redemandee = False
     reflexions = 0
+    conclusion_demandee = False
     statut, diagnostic = "incomplet", None
 
     try:
         while True:
-            if time.monotonic() - debut > settings.time_budget_s:
+            if _horloge() - debut > settings.time_budget_s:
                 db.ajouter_etape(incident_id, "erreur", "Budget de temps dépassé.")
                 break
             reponse = _appel_llm(client, settings, messages)
@@ -177,6 +191,10 @@ def diagnostiquer(incident_id: int, db: Database, settings: Settings | None = No
                 statut = "diagnostique"
                 break
 
+            if conclusion_demandee and not any(getattr(b, "name", None) == "proposer_correction"
+                                               for b in reponse.content):
+                break  # l'IA veut encore chercher : les tests concluent (voir plus bas)
+
             messages.append({"role": "assistant", "content": reponse.content})
             resultats = []
             for bloc in reponse.content:
@@ -200,6 +218,9 @@ def diagnostiquer(incident_id: int, db: Database, settings: Settings | None = No
                     "is_error": not ok,
                 })
             messages.append({"role": "user", "content": resultats})
+            if mode == "groq" and not conclusion_demandee and _tout_est_bon(db, incident_id):
+                conclusion_demandee = True
+                _relancer(messages, DEMANDE_CONCLUSION)
             if nb_appels > settings.max_tool_calls + 2:
                 db.ajouter_etape(incident_id, "erreur", "Trop d'appels d'outils.")
                 break
@@ -208,12 +229,17 @@ def diagnostiquer(incident_id: int, db: Database, settings: Settings | None = No
         db.ajouter_etape(incident_id, "erreur", f"{type(exc).__name__} : {exc}"[:500])
         statut = "echec"
 
+    if diagnostic is None and _tout_est_bon(db, incident_id):
+        # Filet de sécurité : l'IA a été coupée, mais les tests déjà faits suffisent
+        statut = "diagnostique"
+        diagnostic = conclusion_par_les_tests(db.detail_incident(incident_id)["appels_outils"])
+
     if statut == "diagnostique" and any(c["statut"] == "en_attente"
                                         for c in db.corrections(incident_id)):
         statut = "attente_validation"
     if diagnostic:
         db.ajouter_etape(incident_id, "conclusion", diagnostic)
     db.maj_incident(incident_id, statut=statut, diagnostic=diagnostic,
-                    duree_s=round(time.monotonic() - debut, 2), nb_appels=nb_appels,
+                    duree_s=round(_horloge() - debut, 2), nb_appels=nb_appels,
                     tokens_entree=tokens_in, tokens_sortie=tokens_out, termine_le=maintenant())
     return db.detail_incident(incident_id)

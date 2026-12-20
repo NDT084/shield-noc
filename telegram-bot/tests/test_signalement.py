@@ -1,6 +1,5 @@
 """Panne signalée par un employé depuis Telegram, en français ou en wolof."""
 import asyncio
-import json
 from types import SimpleNamespace
 
 import httpx
@@ -181,13 +180,6 @@ def test_source_telegram_envoyee_a_l_api():
 
 
 # --- tout va bien, ou limite gratuite de l'IA (incident 53) ---------------------
-def appel(outil, succes=1, **sortie):
-    return {"outil": outil, "succes": succes, "sortie": json.dumps(sortie)}
-
-
-PING = appel("ping", verdict="joignable", perte_pct=0.0)
-DNS = appel("dns_lookup", verdict="ok")
-WEB = appel("scan_ports", ip="172.20.0.10", ports=[{"port": 80, "etat": "ouvert"}])
 RIEN = ("ALERTE EN FRANÇAIS : le site ne marche plus\nCAUSE PROBABLE : Aucune panne détectée\n"
         "PREUVES : ping, DNS et port 80 bons\nCORRECTION PROPOSÉE : aucune")
 
@@ -195,7 +187,7 @@ RIEN = ("ALERTE EN FRANÇAIS : le site ne marche plus\nCAUSE PROBABLE : Aucune p
 def incident_sain(**k):
     return {"id": 1, "alerte": "Le site ne marche plus", "statut": "diagnostique",
             "diagnostic": RIEN, "corrections": [], "etapes": [],
-            "appels_outils": [PING, DNS, WEB], **k}
+            "appels_outils": [], "aucune_panne": True, **k}
 
 
 def prevenu(ctx, inc):
@@ -214,20 +206,9 @@ def test_aucune_panne_tout_est_correct(ctx):
     assert tech.startswith("✅") and "Tout est correct" in tech and "port 80 bons" in tech
 
 
-@pytest.mark.parametrize("change", [
-    {"appels_outils": []},
-    {"appels_outils": [PING, DNS]},
-    {"appels_outils": [appel("ping", verdict="degrade"), DNS, WEB]},
-    {"appels_outils": [PING, appel("dns_lookup", verdict="echec"), WEB]},
-    {"appels_outils": [PING, DNS, appel("scan_ports", ip="172.20.0.10",
-                                        ports=[{"port": 80, "etat": "filtre"}])]},
-    {"appels_outils": [PING, DNS, {"outil": "scan_ports", "succes": 1, "sortie": "{coupé"}]},
-    {"diagnostic": "CAUSE PROBABLE : dnsmasq arrêté\nCORRECTION PROPOSÉE : aucune"},
-    {"diagnostic": RIEN.replace(": aucune", ": redémarrer target-web")},
-    {"statut": "incomplet"},
-])
-def test_jamais_tout_est_correct_dans_le_doute(ctx, change):
-    inc = incident_sain(**change)
+@pytest.mark.parametrize("valeur", [False, None, "oui"])
+def test_jamais_tout_est_correct_sans_l_accord_de_l_api(ctx, valeur):
+    inc = incident_sain(aucune_panne=valeur)
     assert "pas encore réglé" in prevenu(ctx, inc)
     assert "Tout est correct" not in sb.texte_incident(inc)
 
@@ -235,7 +216,7 @@ def test_jamais_tout_est_correct_dans_le_doute(ctx, change):
 @pytest.mark.parametrize("fin, delai", [("réessayer dans 31 s, ou passer", "dans 31 s"),
                                         ("réessayer plus tard, ou passer", "plus tard")])
 def test_limite_gratuite_expliquee(ctx, fin, delai):
-    inc = incident_sain(statut="echec", diagnostic=None, etapes=[
+    inc = incident_sain(statut="echec", aucune_panne=False, diagnostic=None, etapes=[
         {"type": "erreur", "contenu": "ErreurGroq : limite gratuite de Groq atteinte "
                                       f"(requêtes ou jetons) : {fin}"}])
     texte = prevenu(ctx, inc)

@@ -1,6 +1,8 @@
 #!/bin/sh
 # Démarre dnsmasq s'il ne tourne pas déjà (utilisé au démarrage et par la remise en état)
 mkdir -p /var/log/shield
+# dnsmasq crée son journal illisible pour les autres : l'agent (non root) doit pouvoir le lire
+touch /var/log/shield/dnsmasq.log && chmod 644 /var/log/shield/dnsmasq.log
 if pidof dnsmasq >/dev/null 2>&1; then
   echo "dnsmasq tourne déjà"
 else

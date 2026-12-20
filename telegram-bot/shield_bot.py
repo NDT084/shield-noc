@@ -11,7 +11,6 @@ les deux images sont construites séparément, d'où la copie.
 from __future__ import annotations
 
 import html
-import json
 import logging
 import os
 import re
@@ -194,7 +193,6 @@ _RUBRIQUES = {
     "correction": r"CORRECTION PROPOS[ÉE]E",
 }
 
-IP_SITE = "172.20.0.10"  # target-web, le site de l'école
 LONGUEUR_RUBRIQUE = 500  # un message Telegram fait 4096 caractères au plus
 
 
@@ -239,42 +237,9 @@ def derniere_correction(inc: dict) -> dict | None:
     return corrections[-1] if corrections else None
 
 
-def _tests_bons(inc: dict) -> bool:
-    """Vrai si les outils prouvent que le site marche : DNS bon, port 80 ouvert, aucun test mauvais."""
-    dns_ok = web_ok = False
-    for appel in inc.get("appels_outils") or []:
-        outil = appel.get("outil")
-        if outil not in ("ping", "dns_lookup", "scan_ports"):
-            continue
-        try:
-            res = json.loads(appel.get("sortie") or "")
-        except (TypeError, ValueError):
-            return False
-        if not appel.get("succes") or not isinstance(res, dict):
-            return False
-        if outil == "ping" and res.get("verdict") != "joignable":
-            return False
-        if outil == "dns_lookup":
-            if res.get("verdict") != "ok":
-                return False
-            dns_ok = True
-        if outil == "scan_ports" and res.get("ip") == IP_SITE:
-            port_80 = [p.get("etat") for p in res.get("ports") or [] if p.get("port") == 80]
-            if any(etat != "ouvert" for etat in port_80):
-                return False
-            web_ok = web_ok or bool(port_80)
-    return dns_ok and web_ok
-
-
 def aucune_panne(inc: dict) -> bool:
-    """Tout va bien : l'agent le conclut ET ses tests le prouvent. Au moindre doute, non."""
-    if inc.get("statut") != "diagnostique" or inc.get("corrections"):
-        return False
-    d = analyser_diagnostic(inc.get("diagnostic"))
-    return (bool(re.search(r"\b(?:aucune?|pas de)\s+(?:panne|anomalie|problème|incident|défaut|"
-                           r"dysfonctionnement)", d.get("cause", ""), re.I))
-            and bool(re.match(r"\W*aucune", d.get("correction", ""), re.I))
-            and _tests_bons(inc))
+    """Tout va bien : c'est l'API qui le dit, d'après les tests (agent/shield/bilan.py)."""
+    return inc.get("aucune_panne") is True
 
 
 def limite_ia(inc: dict) -> str | None:

@@ -7,6 +7,8 @@ import sqlite3
 from datetime import datetime, timezone
 from typing import Any
 
+from .bilan import aucune_panne
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS incidents (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -119,6 +121,7 @@ class Database:
         inc["appels_outils"] = self._all(
             "SELECT * FROM appels_outils WHERE incident_id = ? ORDER BY id", (incident_id,))
         inc["corrections"] = self.corrections(incident_id)
+        inc["aucune_panne"] = aucune_panne(inc)
         return inc
 
     # --- étapes et appels ----------------------------------------------------

@@ -9,4 +9,4 @@ du README principal.
   Testable sans réseau.
 - `bot.py` : commandes `/start` (donne l'identifiant du chat), `/etat` et `/panne <message>`, message
   libre avec confirmation, boutons, interrogation de l'API toutes les `TELEGRAM_INTERVALLE_S` secondes.
-- `tests/` : 52 tests avec une fausse API et un faux Telegram (`pytest`).
+- `tests/` : 46 tests avec une fausse API et un faux Telegram (`pytest`).
