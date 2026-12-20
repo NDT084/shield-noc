@@ -9,7 +9,8 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("SHIELD_DB_PATH", str(tmp_path / "api.db"))
     monkeypatch.setenv("SHIELD_LLM", "simulation")
     api.get_db.cache_clear()
-    return TestClient(api.app)
+    monkeypatch.setenv("SHIELD_VALIDATION_TOKEN", "jeton-test")
+    return TestClient(api.app, headers={"X-Validation-Token": "jeton-test"})
 
 
 def test_source_sonde_refusee(client):
@@ -64,3 +65,27 @@ def test_refus(client, faux_labo):
 def test_alerte_invalide(client):
     assert client.post("/alertes", json={"message": ""}).status_code == 422
     assert client.get("/incidents/999").status_code == 404
+
+
+@pytest.mark.parametrize("jeton", [None, "", "faux", "jeton-test2", "é"])
+@pytest.mark.parametrize("decision", ["valider", "refuser"])
+def test_personne_ne_decide_sans_le_jeton(client, faux_labo, monkeypatch, decision, jeton):
+    faux_labo["panne"] = "dns-down"
+    inc = client.post("/alertes?attendre=true", json={"message": "DNS KO"}).json()
+    monkeypatch.setattr(corrections.httpx, "post", lambda *a, **k: pytest.fail("exécuté"))
+    del client.headers["X-Validation-Token"]
+    entetes = {} if jeton is None else {"X-Validation-Token": jeton.encode()}
+    r = client.post(f"/corrections/{inc['corrections'][0]['id']}/{decision}",
+                    json={"decide_par": "Daniel"}, headers=entetes)
+    assert r.status_code == 401
+    apres = client.get(f"/incidents/{inc['id']}").json()
+    assert apres["statut"] == "attente_validation"
+    assert apres["corrections"][0]["statut"] == inc["corrections"][0]["statut"]
+
+
+def test_sans_jeton_regle_tout_est_refuse(client, monkeypatch):
+    monkeypatch.setenv("SHIELD_VALIDATION_TOKEN", " ")
+    for jeton in ("", " ", "jeton-test"):
+        r = client.post("/corrections/1/valider", json={"decide_par": "x"},
+                        headers={"X-Validation-Token": jeton})
+        assert r.status_code == 503 and "creer-secrets" in r.json()["detail"]

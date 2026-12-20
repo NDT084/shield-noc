@@ -172,7 +172,7 @@ def construire_application(config: sb.Config) -> Application:
            .post_init(au_demarrage)
            .post_shutdown(a_l_arret)
            .build())
-    app.bot_data.update(config=config, api=sb.ApiAgent(config.api_url), suivi=sb.Suivi())
+    app.bot_data.update(config=config, api=sb.ApiAgent(config.api_url, jeton=config.jeton_validation), suivi=sb.Suivi())
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("etat", cmd_etat))
     app.add_handler(CommandHandler("panne", cmd_panne))

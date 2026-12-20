@@ -211,3 +211,23 @@ def test_double_clic_relit_l_incident(api, bot):
     run(sb.decider(bot, api, suivi, CHAT, 101, "refuser", 3, "Daniel (Telegram)"))
     t = bot.editions[-1].texte
     assert "Incident n° 7" in t and "déjà traitée" in t and "Appliquée, panne résolue" in t
+
+
+def test_jeton_envoye_seulement_pour_decider():
+    vus = []
+
+    def repondre(requete):
+        vus.append((requete.url.path, requete.headers.get("X-Validation-Token")))
+        return httpx.Response(200, json=[])
+
+    async def scenario():
+        jeton = sb.Config.depuis_env({"SHIELD_VALIDATION_TOKEN": " secret "}).jeton_validation
+        api = sb.ApiAgent("http://agent", transport=httpx.MockTransport(repondre), jeton=jeton)
+        await api.incidents()
+        await api.valider(3, "moi")
+        await api.refuser(3, "moi")
+        await api.fermer()
+
+    run(scenario())
+    assert vus == [("/incidents", None), ("/corrections/3/valider", "secret"),
+                   ("/corrections/3/refuser", "secret")]

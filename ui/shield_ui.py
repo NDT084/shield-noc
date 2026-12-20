@@ -12,6 +12,7 @@ from typing import Any
 
 import requests
 
+JETON = os.environ.get("SHIELD_VALIDATION_TOKEN", "").strip()  # exigé pour décider
 API_URL = os.environ.get("SHIELD_API_URL", "http://localhost:8000").rstrip("/")
 
 # --------------------------------------------------------------------------
@@ -86,6 +87,7 @@ class Api:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.session = requests.Session()
+        self.jeton = JETON
 
     def _requete(self, methode: str, chemin: str, *, timeout: float | None = None,
                  **kwargs: Any) -> requests.Response:
@@ -126,10 +128,12 @@ class Api:
     def valider(self, correction_id: int, decide_par: str) -> dict:
         # Exécution par l'injecteur puis re-test : peut prendre plusieurs dizaines de secondes
         return self._requete("POST", f"/corrections/{correction_id}/valider", timeout=120,
+                             headers={"X-Validation-Token": self.jeton},
                              json={"decide_par": decide_par}).json()
 
     def refuser(self, correction_id: int, decide_par: str, motif: str = "") -> dict:
         return self._requete("POST", f"/corrections/{correction_id}/refuser",
+                             headers={"X-Validation-Token": self.jeton},
                              json={"decide_par": decide_par, "motif": motif}).json()
 
 

@@ -40,6 +40,7 @@ class Config:
     intervalle_s: float = 5.0
     # Chats des employés autorisés à signaler une panne, en plus du chat du technicien
     chats_employes: frozenset[int] = frozenset()
+    jeton_validation: str = ""   # exigé par l'API pour décider
 
     def peut_signaler(self, chat_id: int) -> bool:
         """Le bot est public : sans cette liste, un inconnu pourrait épuiser le quota gratuit."""
@@ -69,6 +70,7 @@ class Config:
             raise ConfigErreur("TELEGRAM_CHATS_EMPLOYES doit être une liste de nombres séparés "
                                "par des virgules.") from None
         return cls(token=token, chat_id=chat_id, chats_employes=employes,
+                   jeton_validation=(env.get("SHIELD_VALIDATION_TOKEN") or "").strip(),
                    api_url=(env.get("SHIELD_API_URL") or "http://localhost:8000").rstrip("/"),
                    intervalle_s=max(intervalle, 1.0))
 
@@ -104,9 +106,10 @@ class ApiErreur(Exception):
 
 class ApiAgent:
     def __init__(self, base_url: str, timeout: float = 10.0,
-                 transport: httpx.AsyncBaseTransport | None = None):
+                 transport: httpx.AsyncBaseTransport | None = None, jeton: str = ""):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
+        self.jeton = jeton
         self.client = httpx.AsyncClient(base_url=self.base_url, timeout=timeout,
                                         transport=transport)
 
@@ -148,10 +151,12 @@ class ApiAgent:
     async def valider(self, correction_id: int, decide_par: str) -> dict:
         # Exécution par l'injecteur puis re-test : peut prendre plusieurs dizaines de secondes
         return await self._requete("POST", f"/corrections/{correction_id}/valider", timeout=120,
+                                   headers={"X-Validation-Token": self.jeton},
                                    json={"decide_par": decide_par})
 
     async def refuser(self, correction_id: int, decide_par: str, motif: str = "") -> dict:
         return await self._requete("POST", f"/corrections/{correction_id}/refuser",
+                                   headers={"X-Validation-Token": self.jeton},
                                    json={"decide_par": decide_par, "motif": motif})
 
 

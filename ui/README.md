@@ -18,6 +18,6 @@ Streamlit), `rapport_pdf.py` (rapport PDF, avec fpdf2), `tests/` (pytest), `.str
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                  # 34 tests, sans réseau
+pytest                  # 35 tests, sans réseau
 streamlit run app.py
 ```

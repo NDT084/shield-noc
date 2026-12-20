@@ -65,7 +65,7 @@ services:
     container_name: shield-injector
     hostname: injector
     environment:
-      FIX_TOKEN: ${FIX_TOKEN:-shield-lab-token}
+      FIX_TOKEN: ${FIX_TOKEN:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     networks:
@@ -82,7 +82,8 @@ services:
       - path: .env
         required: false
     environment:
-      FIX_TOKEN: ${FIX_TOKEN:-shield-lab-token}
+      FIX_TOKEN: ${FIX_TOKEN:-}
+      SHIELD_VALIDATION_TOKEN: ${SHIELD_VALIDATION_TOKEN:-}
       SHIELD_INJECTOR_URL: http://172.20.0.200:8081
       SHIELD_DNS_SERVER: 172.20.0.53
       SHIELD_LAB_SUBNET: 172.20.0.0/24
@@ -110,13 +111,14 @@ services:
 
   # --- Console SHIELD (Streamlit) --------------------------------------------
   # Parle seulement à l'API de l'agent. Aucune capacité, pas de socket Docker,
-  # pas de jeton de correction : elle ne peut ni injecter ni réparer une panne elle-même.
+  # pas de FIX_TOKEN (seulement le jeton de validation) : elle ne peut ni injecter ni réparer une panne elle-même.
   ui:
     build: ./ui
     container_name: shield-console
     hostname: console
     environment:
       SHIELD_API_URL: http://agent-api:8000
+      SHIELD_VALIDATION_TOKEN: ${SHIELD_VALIDATION_TOKEN:-}
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
@@ -138,6 +140,7 @@ services:
     hostname: telegram
     environment:
       SHIELD_API_URL: http://agent-api:8000
+      SHIELD_VALIDATION_TOKEN: ${SHIELD_VALIDATION_TOKEN:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       TELEGRAM_CHATS_EMPLOYES: ${TELEGRAM_CHATS_EMPLOYES:-}

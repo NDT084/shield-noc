@@ -1,11 +1,12 @@
 """API FastAPI de SHIELD."""
 from __future__ import annotations
 
+import hmac
 import logging
 from functools import lru_cache
 from typing import Literal
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
@@ -35,6 +36,16 @@ class Alerte(BaseModel):
 class Decision(BaseModel):
     decide_par: str = Field(min_length=1, max_length=80, examples=["technicien"])
     motif: str = Field("", max_length=400)
+
+
+def exiger_jeton(x_validation_token: str = Header("")) -> None:
+    """Sans le jeton de la console ou du bot, personne ne décide. Pas de jeton réglé : tout est refusé."""
+    attendu = get_settings().validation_token
+    if not attendu:
+        raise HTTPException(503, "validation désactivée : SHIELD_VALIDATION_TOKEN manque "
+                                 "(lancer scripts/creer-secrets.sh)")
+    if not hmac.compare_digest(x_validation_token.encode(), attendu.encode()):
+        raise HTTPException(401, "jeton de validation absent ou incorrect")
 
 
 @app.get("/", include_in_schema=False)
@@ -81,7 +92,7 @@ def rapport(incident_id: int):
     return PlainTextResponse(rapport_markdown(inc), media_type="text/markdown; charset=utf-8")
 
 
-@app.post("/corrections/{correction_id}/valider")
+@app.post("/corrections/{correction_id}/valider", dependencies=[Depends(exiger_jeton)])
 def valider_correction(correction_id: int, decision: Decision):
     """Validation humaine : exécute la correction puis lance le re-test."""
     try:
@@ -92,7 +103,7 @@ def valider_correction(correction_id: int, decision: Decision):
         raise HTTPException(409, str(exc)) from None
 
 
-@app.post("/corrections/{correction_id}/refuser")
+@app.post("/corrections/{correction_id}/refuser", dependencies=[Depends(exiger_jeton)])
 def refuser_correction(correction_id: int, decision: Decision):
     try:
         return refuser(correction_id, decision.decide_par, decision.motif, get_db())

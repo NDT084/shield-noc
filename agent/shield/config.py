@@ -40,6 +40,9 @@ class Settings:
     db_path: str = field(default_factory=lambda: os.environ.get("SHIELD_DB_PATH", "data/shield.db"))
     injector_url: str = field(default_factory=lambda: os.environ.get("SHIELD_INJECTOR_URL", "http://172.20.0.200:8081"))
     fix_token: str = field(default_factory=lambda: os.environ.get("FIX_TOKEN", ""))
+    # Demandé pour valider ou refuser : seuls la console et le bot le connaissent
+    validation_token: str = field(
+        default_factory=lambda: os.environ.get("SHIELD_VALIDATION_TOKEN", "").strip())
 
     @property
     def network(self) -> ipaddress.IPv4Network:

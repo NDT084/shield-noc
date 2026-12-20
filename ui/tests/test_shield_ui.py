@@ -109,6 +109,22 @@ def test_api_alerte(monkeypatch):
                     {"message": "Le site ne répond plus", "source": "utilisateur"})]
 
 
+def test_jeton_envoye_seulement_pour_decider(monkeypatch):
+    monkeypatch.setattr(ui, "JETON", "secret")
+    api = ui.Api("http://agent:8000")
+    vus = []
+
+    def requete(methode, url, timeout, headers=None, **k):
+        vus.append((url.rsplit("/", 1)[1], (headers or {}).get("X-Validation-Token")))
+        return _Reponse(200, {})
+
+    monkeypatch.setattr(api.session, "request", requete)
+    api.incidents()
+    api.valider(3, "moi")
+    api.refuser(3, "moi")
+    assert vus == [("incidents", None), ("valider", "secret"), ("refuser", "secret")]
+
+
 def _statut(statut, correction=None):
     return {"statut": statut, "corrections": [{"statut": correction}] if correction else []}
 

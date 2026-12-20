@@ -57,6 +57,7 @@ avec WSL 2. Le premier `build` a besoin d'Internet (images et paquets).
 
 ```bash
 cp .env.example .env          # PowerShell : Copy-Item .env.example .env
+bash scripts/creer-secrets.sh  # crée les deux jetons secrets dans .env (Git Bash sous Windows)
 # Facultatif : mettre GROQ_API_KEY (gratuit) dans .env.
 # Sans clé, l'agent tourne en mode simulation.
 docker compose up -d --build
@@ -226,7 +227,9 @@ poursuit en tâche de fond : c'est ce que la console utilise pour l'affichage en
 Valider une correction :
 
 ```bash
+JETON=$(docker compose exec -T ui printenv SHIELD_VALIDATION_TOKEN)
 curl -X POST http://localhost:8000/corrections/1/valider \
+     -H "X-Validation-Token: $JETON" \
      -H "Content-Type: application/json" -d '{"decide_par": "technicien"}'
 ```
 
@@ -292,6 +295,8 @@ Après un changement de `.env` : `docker compose up -d agent-api`.
   4 paquets au plus, 10 ports précis au plus, 100 lignes de logs au plus, serveur DNS fixe.
 - `proposer_correction` enregistre une proposition et n'exécute rien. Une correction validée
   passe par un catalogue fermé de 4 actions côté injecteur, protégé par un jeton (`FIX_TOKEN`).
+- Valider ou refuser demande un second jeton (`SHIELD_VALIDATION_TOKEN`), donné seulement à la
+  console et au bot. Sans ces deux jetons, ou avec une valeur d'exemple, rien n'est exécuté.
   L'injecteur n'expose aucune route pour injecter une panne.
 - Les sorties d'outils et les logs sont encadrés comme données non fiables dans le prompt.
 - Chaque appel d'outil est journalisé dans SQLite (horodatage, arguments, sortie tronquée, durée).
@@ -308,15 +313,15 @@ docker compose exec ui pytest
 docker compose run --rm telegram pytest
 ```
 
-154 tests : validation des arguments, refus des cibles hors labo, analyse des sorties de
+165 tests : validation des arguments, refus des cibles hors labo, analyse des sorties de
 ping et dig, lecture des logs, boucle complète sur les 4 pannes avec le moteur simulé,
 API (alerte, validation, double validation refusée, refus, rapport), et fournisseur Groq
 sans réseau (choix du moteur, traduction des messages et des outils, attente sur 429,
 repli sur le modèle de secours,
 erreurs en français, boucle complète avec un faux Groq).
-Côté console, 34 tests : rapport PDF, étapes du parcours, carte du labo, lecture du diagnostic, chronologie des outils, messages d'erreur de
+Côté console, 35 tests : rapport PDF, étapes du parcours, carte du labo, lecture du diagnostic, chronologie des outils, messages d'erreur de
 l'API, et la page elle-même avec une fausse API (affichage, Valider, Envoyer l'alerte).
-Côté bot Telegram, 46 tests sans réseau, avec une fausse API et un faux Telegram : message
+Côté bot Telegram, 47 tests sans réseau, avec une fausse API et un faux Telegram : message
 d'incident, boutons, pas de doublon, valider, refuser, double clic, clic d'un autre chat
 refusé, API injoignable, `/start`, démarrage sans jeton, jeton masqué dans les logs.
 

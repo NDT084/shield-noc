@@ -34,12 +34,14 @@ scenario() {
   fi
   local res
   res=$(curl -s -X POST "$API/corrections/$cid/valider" -H 'Content-Type: application/json' \
+        -H "X-Validation-Token: $JETON" \
         -d '{"decide_par": "e2e"}' | json "d['statut']")
   echo "après validation et re-test : $res"
   if [[ "$res" == "resolue" ]]; then OK=$((OK+1)); else KO=$((KO+1)); fi
 }
 
 attendre_api
+JETON=$(docker compose exec -T ui printenv SHIELD_VALIDATION_TOKEN | tr -d '\r')
 scenario "Hôte injoignable" "container-down target-web" redemarrer_conteneur "Le site web.lab.local ne répond plus"
 scenario "DNS défaillant"   "dns-down"                  redemarrer_dnsmasq   "Les utilisateurs n'arrivent plus à ouvrir web.lab.local"
 scenario "Port 80 filtré"   "port-drop target-web 80"   supprimer_regle_filtrage "Le site web.lab.local ne charge plus"

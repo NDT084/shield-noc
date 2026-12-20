@@ -5,13 +5,16 @@ partagé (FIX_TOKEN). Il n'existe aucune route d'injection de panne : seul un
 humain injecte, avec `docker compose exec injector inject ...`.
 L'agent appelle cette route uniquement après validation humaine d'une correction.
 """
+import hmac
 import json
 import os
 import re
 import subprocess
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-TOKEN = os.environ.get("FIX_TOKEN", "")
+TOKEN = os.environ.get("FIX_TOKEN", "").strip()
+if TOKEN in ("change-moi", "shield-lab-token"):  # valeurs publiques, écrites dans le dépôt
+    TOKEN = ""
 CIBLES = {"target-web", "target-dns"}
 
 
@@ -50,7 +53,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):  # noqa: N802
         if self.path != "/fix":
             return self._send(404, {"erreur": "introuvable"})
-        if not TOKEN or self.headers.get("X-Fix-Token") != TOKEN:
+        recu = self.headers.get("X-Fix-Token") or ""
+        if not TOKEN or not hmac.compare_digest(recu.encode(), TOKEN.encode()):
             return self._send(403, {"erreur": "jeton invalide"})
         try:
             longueur = min(int(self.headers.get("Content-Length", "0")), 4096)
@@ -71,5 +75,8 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    if not TOKEN:
+        print("fix_server : FIX_TOKEN manque, toute correction sera refusée "
+              "(lancer scripts/creer-secrets.sh)", flush=True)
     print("fix_server : écoute sur :8081", flush=True)
     ThreadingHTTPServer(("0.0.0.0", 8081), Handler).serve_forever()
