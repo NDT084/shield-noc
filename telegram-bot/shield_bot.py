@@ -19,7 +19,7 @@ from typing import Any, Mapping
 
 import httpx
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
-from telegram.error import BadRequest
+from telegram.error import BadRequest, TelegramError
 
 log = logging.getLogger("shield.telegram")
 
@@ -38,6 +38,12 @@ class Config:
     chat_id: int | None
     api_url: str = "http://localhost:8000"
     intervalle_s: float = 5.0
+    # Chats des employés autorisés à signaler une panne, en plus du chat du technicien
+    chats_employes: frozenset[int] = frozenset()
+
+    def peut_signaler(self, chat_id: int) -> bool:
+        """Le bot est public : sans cette liste, un inconnu pourrait épuiser le quota gratuit."""
+        return chat_id == self.chat_id or chat_id in self.chats_employes
 
     @classmethod
     def depuis_env(cls, env: Mapping[str, str] | None = None) -> "Config":
@@ -56,7 +62,13 @@ class Config:
             intervalle = float(env.get("TELEGRAM_INTERVALLE_S") or 5)
         except ValueError:
             raise ConfigErreur("TELEGRAM_INTERVALLE_S doit être un nombre de secondes.") from None
-        return cls(token=token, chat_id=chat_id,
+        try:
+            employes = frozenset(int(x) for x in
+                                 re.split(r"[,;\s]+", env.get("TELEGRAM_CHATS_EMPLOYES") or "") if x)
+        except ValueError:
+            raise ConfigErreur("TELEGRAM_CHATS_EMPLOYES doit être une liste de nombres séparés "
+                               "par des virgules.") from None
+        return cls(token=token, chat_id=chat_id, chats_employes=employes,
                    api_url=(env.get("SHIELD_API_URL") or "http://localhost:8000").rstrip("/"),
                    intervalle_s=max(intervalle, 1.0))
 
@@ -129,6 +141,10 @@ class ApiAgent:
     async def incident(self, incident_id: int) -> dict:
         return await self._requete("GET", f"/incidents/{incident_id}")
 
+    async def alerter(self, message: str) -> int:
+        r = await self._requete("POST", "/alertes", json={"message": message, "source": "telegram"})
+        return r["incident_id"]
+
     async def valider(self, correction_id: int, decide_par: str) -> dict:
         # Exécution par l'injecteur puis re-test : peut prendre plusieurs dizaines de secondes
         return await self._requete("POST", f"/corrections/{correction_id}/valider", timeout=120,
@@ -170,6 +186,7 @@ ACTIONS = {
 CORRECTION_FINALE = {"refusee", "resolue", "echec"}
 
 _RUBRIQUES = {
+    "alerte_fr": r"ALERTE EN FRAN[ÇC]AIS",
     "cause": r"CAUSE PROBABLE",
     "preuves": r"PREUVES",
     "eliminees": r"HYPOTH[ÈE]SES [ÉE]LIMIN[ÉE]ES",
@@ -227,6 +244,8 @@ def texte_incident(inc: dict) -> str:
     lignes = [f"🚨 <b>Incident n° {_e(inc.get('id'))}</b> · {_e(statut)}",
               "",
               f"<b>Alerte :</b> {_e(_court(inc.get('alerte')))}"]
+    if d.get("alerte_fr"):
+        lignes.append(f"<b>Compris par l'agent :</b> {_e(_court(d['alerte_fr'], 300))}")
     if d.get("cause"):
         lignes.append(f"<b>Cause probable :</b> {_e(_court(d['cause']))}")
     if d.get("preuves"):
@@ -296,6 +315,12 @@ class Suivi:
     messages: dict[int, tuple[int, int]] = field(default_factory=dict)
     # correction_id -> incident_id de toutes les corrections envoyées (pour relire après un clic)
     incidents_des_corrections: dict[int, int] = field(default_factory=dict)
+    # incident_id -> chat de l'employé qui l'a signalé, jusqu'à la réponse finale
+    signalements: dict[int, int] = field(default_factory=dict)
+    # incidents dont l'employé sait déjà qu'ils attendent le technicien
+    attente_dite: set[int] = field(default_factory=set)
+    # (chat_id, message_id) -> message libre qui attend « Oui, signaler »
+    brouillons: dict[tuple[int, int], str] = field(default_factory=dict)
     demarre: bool = False
     api_ok: bool = True
 
@@ -371,6 +396,84 @@ async def verifier(bot: Any, api: ApiAgent, suivi: Suivi, chat_id: int) -> int:
     return envoyes
 
 
+# --------------------------------------------------------------------------
+# Alerte envoyée par un employé depuis Telegram, en français ou en wolof
+# --------------------------------------------------------------------------
+# Phrases fixes : le modèle comprend le wolof mais l'écrit mal (essai du 18 décembre 2026).
+# Le wolof doit être relu par une personne qui le parle bien ; le français suit toujours.
+REPONSES_EMPLOYE = {
+    "recu": ("Jërëjëf, jot nañu sa bataaxal. Ñu ngi seet jafe-jafe bi.",
+             "Merci, message bien reçu. Nous cherchons la panne."),
+    "attente": ("Gis nañu jafe-jafe bi. Ñu ngi xaar teknisiyeŋ bi.",
+                "La cause est trouvée. Un technicien doit valider la réparation."),
+    "repare": ("Jafe-jafe bi jeex na. Mën nga jéemaat.",
+               "C'est réparé. Vous pouvez réessayer."),
+    "suite": ("Teknisiyeŋ bi dina ko seet.",
+              "Ce n'est pas encore réglé. Un technicien va regarder."),
+}
+MARQUES = {"recu": "📨", "attente": "🔎", "repare": "✅", "suite": "🛠️"}
+LONGUEUR_ALERTE = 500
+
+
+def texte_employe(cle: str, incident_id: int) -> str:
+    wolof, francais = REPONSES_EMPLOYE[cle]
+    return f"{MARQUES[cle]} <b>{_e(wolof)}</b>\n{_e(francais)}\n<i>Signalement n° {incident_id}</i>"
+
+
+def clavier_signalement() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton("🚨 Waaw / Oui, signaler", callback_data="signaler:oui"),
+        InlineKeyboardButton("Déedéet / Non", callback_data="signaler:non"),
+    ]])
+
+
+async def signaler(api: ApiAgent, suivi: Suivi, chat_id: int, message: str) -> str:
+    """Crée l'incident et renvoie le texte à afficher à l'employé."""
+    message = " ".join(message.split())
+    if len(message) < 3:
+        return "Décris le problème, par exemple : <code>/panne le site ne s'ouvre plus</code>"
+    if len(message) > LONGUEUR_ALERTE:
+        return f"Message trop long : {LONGUEUR_ALERTE} caractères au plus."
+    if chat_id in suivi.signalements.values():   # une alerte à la fois : le quota est limité
+        return "Ton signalement précédent est encore en cours. Tu auras la réponse ici."
+    try:
+        incident_id = await api.alerter(message)
+    except ApiErreur as exc:
+        log.warning("Signalement non transmis : %s", exc)
+        return "⚠️ SHIELD est injoignable pour le moment. Préviens directement le technicien."
+    suivi.signalements[incident_id] = chat_id
+    return texte_employe("recu", incident_id)
+
+
+async def prevenir_employes(bot: Any, api: ApiAgent, suivi: Suivi, chat_technicien: int) -> None:
+    """Tient l'employé au courant : technicien attendu, puis réparé ou pas encore réglé."""
+    for incident_id, chat_id in list(suivi.signalements.items()):
+        try:
+            inc = await api.incident(incident_id)
+        except ApiErreur as exc:
+            if exc.code == 404:
+                suivi.signalements.pop(incident_id, None)
+            continue
+        statut = inc.get("statut")
+        corrections = [c.get("statut") for c in inc.get("corrections") or []]
+        if statut == "en_cours" or "executee" in corrections:
+            continue
+        if "en_attente" in corrections:
+            # Le technicien qui signale lui-même a déjà le message complet avec les boutons
+            if incident_id in suivi.attente_dite or chat_id == chat_technicien:
+                continue
+            suivi.attente_dite.add(incident_id)
+            cle = "attente"
+        else:
+            suivi.signalements.pop(incident_id, None)
+            suivi.attente_dite.discard(incident_id)
+            cle = "repare" if statut == "resolu" else "suite"
+        try:
+            await bot.send_message(chat_id, texte_employe(cle, incident_id), parse_mode="HTML")
+        except TelegramError as exc:   # bot bloqué par l'employé : le technicien n'est pas gêné
+            log.warning("Employé du signalement %s non prévenu : %s", incident_id, exc)
+
+
 async def decider(bot: Any, api: ApiAgent, suivi: Suivi, chat_id: int, message_id: int,
                   action: str, correction_id: int, decide_par: str,
                   texte_actuel: str = "") -> str:
@@ -418,10 +521,15 @@ async def decider(bot: Any, api: ApiAgent, suivi: Suivi, chat_id: int, message_i
     return notification
 
 
-def texte_start(chat_id: int, chat_configure: int | None) -> str:
+def texte_start(chat_id: int, chat_configure: int | None, employe: bool = False) -> str:
+    if employe:
+        return ("Nuyu naa la. Bindal sa jafe-jafe fii, ci wolof wala ci français.\n\n"
+                "Bonjour, je suis le bot SHIELD. Écris ici ton problème, en wolof ou en français "
+                "(par exemple « le site ne s'ouvre plus »), et je préviens le technicien.")
     if chat_configure == chat_id:
         return ("Bonjour, je suis le bot SHIELD. Ce chat reçoit déjà les incidents, avec les "
-                "boutons Valider et Refuser.")
+                "boutons Valider et Refuser.\n\nPour signaler une panne, écris-la ici, en français "
+                "ou en wolof.")
     return ("Bonjour, je suis le bot SHIELD.\n\n"
             f"L'identifiant de ce chat est : <code>{chat_id}</code>\n\n"
             "Pour recevoir les incidents ici, mets cette ligne dans le fichier .env de SHIELD :\n"

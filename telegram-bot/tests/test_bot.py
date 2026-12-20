@@ -85,6 +85,6 @@ def test_identifiant_de_chat_invalide(capsys):
 def test_application_construite_sans_reseau():
     app = appli.construire_application(sb.Config(token="123:ABC", chat_id=CHAT))
     assert {type(h).__name__ for h in app.handlers[0]} == \
-        {"CommandHandler", "CallbackQueryHandler"}
+        {"CommandHandler", "CallbackQueryHandler", "MessageHandler"}
     assert app.job_queue is not None
     asyncio.run(app.bot_data["api"].fermer())

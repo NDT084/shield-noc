@@ -29,7 +29,7 @@ def get_db() -> Database:
 class Alerte(BaseModel):
     message: str = Field(min_length=3, max_length=2000,
                          examples=["Le site web.lab.local ne répond plus"])
-    source: Literal["utilisateur", "api"] = "api"
+    source: Literal["utilisateur", "api", "telegram"] = "api"
 
 
 class Decision(BaseModel):

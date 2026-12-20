@@ -72,6 +72,14 @@ class FausseApi:
                     return inc, c
         raise sb.ApiErreur("correction introuvable", 404)
 
+    async def alerter(self, message):
+        self.appels.append(("alerter", message))
+        self._verifier()
+        id_ = max(self.donnees, default=0) + 1
+        self.donnees[id_] = {"id": id_, "source": "telegram", "alerte": message,
+                             "statut": "en_cours", "diagnostic": None, "corrections": []}
+        return id_
+
     async def valider(self, correction_id, decide_par):
         self.appels.append(("valider", correction_id, decide_par))
         self._verifier()

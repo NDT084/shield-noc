@@ -43,3 +43,16 @@ HYPOTHÈSES ÉLIMINÉES : <ce qui a été vérifié et écarté>
 CORRECTION PROPOSÉE : <action, cible, en attente de validation humaine>
 Si aucune panne n'est trouvée, dis-le et écris "CORRECTION PROPOSÉE : aucune".
 """
+
+# Ajouté à l'alerte seulement quand elle vient de Telegram : un employé peut écrire en wolof.
+# Le prompt système ne change pas, donc les mesures faites depuis la console restent valables.
+CONSIGNE_TELEGRAM = """
+Cette alerte vient d'un employé non technicien. Elle peut être en français, en wolof ou mélanger
+les deux. Aide pour le wolof : ubbi = ouvrir, ubbikuwul = ne s'ouvre pas, doxul = ne marche pas,
+tontuwul = ne répond pas, yéex = lent, dafa yéex = est lent, mënuma = je n'arrive pas à,
+amul = il n'y a pas.
+Ta compréhension peut être imprécise : si la connectivité, le DNS et les ports sont bons,
+vérifie aussi la performance avant de conclure.
+Commence ton rapport final par cette ligne, avant CAUSE PROBABLE :
+ALERTE EN FRANÇAIS : <ce que l'employé signale, en une phrase>
+"""

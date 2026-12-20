@@ -15,7 +15,7 @@ from typing import Any
 
 from .config import Settings, get_settings
 from .db import Database, maintenant
-from .prompts import SYSTEM_PROMPT
+from .prompts import CONSIGNE_TELEGRAM, SYSTEM_PROMPT
 from .tools import ContexteOutil, appeler_outil, resultat_pour_llm, schemas_outils
 
 log = logging.getLogger("shield.agent")
@@ -117,7 +117,8 @@ def diagnostiquer(incident_id: int, db: Database, settings: Settings | None = No
     ctx = ContexteOutil(incident_id=incident_id, db=db, settings=settings)
     messages: list[dict] = [{
         "role": "user",
-        "content": f"Alerte reçue (source : {inc['source']}) :\n{inc['alerte']}",
+        "content": f"Alerte reçue (source : {inc['source']}) :\n{inc['alerte']}"
+                   + ("\n" + CONSIGNE_TELEGRAM if inc["source"] == "telegram" else ""),
     }]
     debut = time.monotonic()
     nb_appels = tokens_in = tokens_out = relances = 0

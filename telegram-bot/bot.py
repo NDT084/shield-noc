@@ -5,6 +5,7 @@
 Variables d'environnement (lues depuis .env par docker compose) :
     TELEGRAM_BOT_TOKEN    jeton donné par BotFather (obligatoire)
     TELEGRAM_CHAT_ID      chat qui reçoit les incidents (envoyer /start au bot pour le connaître)
+    TELEGRAM_CHATS_EMPLOYES  chats autorisés à signaler une panne (nombres séparés par des virgules)
     TELEGRAM_INTERVALLE_S intervalle d'interrogation de l'API, 5 s par défaut
     SHIELD_API_URL        API de l'agent, http://localhost:8000 par défaut
 
@@ -18,7 +19,7 @@ import sys
 from telegram import Update
 from telegram.error import InvalidToken
 from telegram.ext import (Application, ApplicationBuilder, CallbackQueryHandler, CommandHandler,
-                          ContextTypes)
+                          ContextTypes, MessageHandler, filters)
 
 import shield_bot as sb
 
@@ -35,7 +36,8 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
     chat_id = chat.id
     log.info("/start reçu du chat %s", chat_id)
-    await message.reply_text(sb.texte_start(chat_id, config.chat_id), parse_mode="HTML")
+    await message.reply_text(sb.texte_start(chat_id, config.chat_id, chat_id in config.chats_employes),
+                             parse_mode="HTML")
 
 
 async def cmd_etat(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -49,6 +51,59 @@ async def cmd_etat(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
     api: sb.ApiAgent = context.bot_data["api"]
     await message.reply_text(await sb.texte_etat(api), parse_mode="HTML")
+
+
+NON_AUTORISE = ("Ce chat n'est pas autorisé à signaler une panne. Envoie /start et donne "
+                "l'identifiant affiché au technicien.")
+
+
+async def cmd_panne(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """/panne <message> : l'enquête part tout de suite."""
+    config: sb.Config = context.bot_data["config"]
+    chat, message = update.effective_chat, update.effective_message
+    if chat is None or message is None:
+        return
+    if not config.peut_signaler(chat.id):
+        await message.reply_text(NON_AUTORISE)
+        return
+    await message.reply_text(
+        await sb.signaler(context.bot_data["api"], context.bot_data["suivi"], chat.id,
+                          " ".join(context.args or [])), parse_mode="HTML")
+
+
+async def message_libre(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Texte libre : on demande confirmation, pour qu'un « merci » ne lance pas d'enquête."""
+    config: sb.Config = context.bot_data["config"]
+    chat, message = update.effective_chat, update.effective_message
+    if chat is None or message is None or not message.text:
+        return
+    if not config.peut_signaler(chat.id):
+        await message.reply_text(NON_AUTORISE)
+        return
+    envoye = await message.reply_text("Ndax jafe-jafe la ?\nEst-ce une panne à signaler ?",
+                                      reply_markup=sb.clavier_signalement())
+    context.bot_data["suivi"].brouillons[(chat.id, envoye.message_id)] = message.text
+
+
+async def bouton_signaler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    if query is None or query.message is None:
+        return
+    config: sb.Config = context.bot_data["config"]
+    suivi: sb.Suivi = context.bot_data["suivi"]
+    chat_id, message_id = query.message.chat.id, query.message.message_id
+    if not config.peut_signaler(chat_id):
+        await query.answer("Ce chat n'est pas autorisé à signaler une panne.", show_alert=True)
+        return
+    texte = suivi.brouillons.pop((chat_id, message_id), None)   # retiré : un double clic ne compte pas
+    await query.answer()
+    if query.data == "signaler:non":
+        reponse = "D'accord, rien n'est signalé."
+    elif texte is None:
+        reponse = "Ce message a expiré. Écris ton problème à nouveau."
+    else:
+        reponse = await sb.signaler(context.bot_data["api"], suivi, chat_id, texte)
+    await sb.editer(context.bot, chat_id, message_id, reponse)
 
 
 async def bouton(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -84,6 +139,8 @@ async def job_verifier(context: ContextTypes.DEFAULT_TYPE) -> None:
         return
     await sb.verifier(context.bot, context.bot_data["api"], context.bot_data["suivi"],
                       config.chat_id)
+    await sb.prevenir_employes(context.bot, context.bot_data["api"], context.bot_data["suivi"],
+                               config.chat_id)
 
 
 # --------------------------------------------------------------------------
@@ -118,7 +175,13 @@ def construire_application(config: sb.Config) -> Application:
     app.bot_data.update(config=config, api=sb.ApiAgent(config.api_url), suivi=sb.Suivi())
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("etat", cmd_etat))
+    app.add_handler(CommandHandler("panne", cmd_panne))
+    app.add_handler(CallbackQueryHandler(bouton_signaler, pattern=r"^signaler:(oui|non)$"))
     app.add_handler(CallbackQueryHandler(bouton))
+    # Texte libre en privé seulement : dans un groupe, les discussions ne sont pas des alertes
+    app.add_handler(MessageHandler(
+        filters.TEXT & ~filters.COMMAND & filters.ChatType.PRIVATE & filters.UpdateType.MESSAGE,
+        message_libre))
     return app
 
 
