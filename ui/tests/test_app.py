@@ -43,6 +43,25 @@ def test_envoyer_alerte(fausse_api):
     assert at.session_state["selection"] == 8
 
 
+def test_rapport_telechargeable_en_pdf(fausse_api):
+    at = _app()
+    noms = [b.label for b in at.get("download_button")]
+    assert noms == ["Télécharger en PDF", "Télécharger en Markdown"]
+
+
+def test_pdf_en_echec_garde_le_markdown(fausse_api, monkeypatch):
+    import rapport_pdf
+
+    def rate(inc):
+        raise OSError("police absente")
+
+    monkeypatch.setattr(rapport_pdf, "rapport_pdf", rate)
+    fausse_api.incident_courant = {**fausse_api.incident_courant, "duree_s": 9.99}  # hors du cache
+    at = _app()
+    assert [b.label for b in at.get("download_button")] == ["Télécharger en Markdown"]
+    assert any("PDF n'a pas pu" in c.value for c in at.caption)
+
+
 def test_api_injoignable(monkeypatch):
     import shield_ui
 

@@ -1,4 +1,4 @@
-"""Rapport d'incident en Markdown (l'export PDF viendra ensuite)."""
+"""Rapport d'incident en Markdown (la version PDF est faite par la console : ui/rapport_pdf.py)."""
 from __future__ import annotations
 
 import json

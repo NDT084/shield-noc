@@ -17,6 +17,7 @@ import os
 import streamlit as st
 
 import shield_ui as ui
+from rapport_pdf import rapport_pdf
 
 DOSSIER = os.path.dirname(os.path.abspath(__file__))
 LOGO = os.path.join(DOSSIER, "logo.svg")  # les six initiales de SHIELD dans un bouclier
@@ -314,16 +315,31 @@ def decision(inc: dict) -> None:
                             st.code(c["resultat_retest"], language=None)
 
 
-def rapport(incident_id: int) -> None:
+@st.cache_data(max_entries=20, show_spinner=False)
+def pdf_en_cache(inc: dict) -> bytes:
+    """Le PDF n'est refait que si l'incident a changé."""
+    return rapport_pdf(inc)
+
+
+def rapport(inc: dict) -> None:
+    incident_id = inc["id"]
     try:
         texte = api.rapport(incident_id)
     except ui.ApiErreur as exc:
         st.caption(str(exc))
         return
     st.caption("Le compte rendu complet, à garder ou à transmettre.")
-    st.download_button("Télécharger le rapport", texte,
-                       file_name=f"rapport-incident-{incident_id}.md",
-                       mime="text/markdown", icon=":material/download:")
+    with st.container(horizontal=True):
+        try:
+            st.download_button("Télécharger en PDF", pdf_en_cache(inc),
+                               file_name=f"rapport-incident-{incident_id}.pdf",
+                               mime="application/pdf", type="primary", on_click="ignore",
+                               icon=":material/picture_as_pdf:")
+        except Exception as exc:  # un PDF raté ne doit pas cacher le rapport
+            st.caption(f"Le PDF n'a pas pu être créé ({type(exc).__name__}).")
+        st.download_button("Télécharger en Markdown", texte,
+                           file_name=f"rapport-incident-{incident_id}.md",
+                           mime="text/markdown", on_click="ignore", icon=":material/download:")
     st.markdown(texte)
 
 
@@ -375,6 +391,6 @@ with droite:
             with onglet_raisonnement:
                 raisonnement(cible)
             with onglet_rapport:
-                rapport(cible)
+                rapport(inc)
 
 chiffres()

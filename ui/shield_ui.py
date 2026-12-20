@@ -196,7 +196,8 @@ def resume_appel(appel: dict) -> str:
         return txt
     if outil == "dns_lookup":
         if res.get("verdict") == "ok":
-            return "résolution OK : " + ", ".join(map(str, res.get("reponses") or []))
+            return "résolution OK : " + ", ".join(
+                str(r.get("valeur") if isinstance(r, dict) else r) for r in res.get("reponses") or [])
         return f"résolution en échec : {res.get('erreur') or res.get('statut') or '?'}"
     if outil == "scan_ports":
         return ", ".join(f"port {p.get('port')} {p.get('etat')}" for p in res.get("ports", [])) \

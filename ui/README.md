@@ -9,14 +9,15 @@ Elle ne parle qu'à l'API de l'agent (`SHIELD_API_URL`, par défaut http://local
 | Détail : alerte, cause probable, étapes, appels d'outils | `GET /incidents/{id}` (toutes les 2 s) |
 | Envoyer l'alerte | `POST /alertes` (enquête en tâche de fond, suivie en direct) |
 | Valider et exécuter / Refuser | `POST /corrections/{id}/valider`, `POST /corrections/{id}/refuser` |
-| Rapport d'incident | `GET /incidents/{id}/rapport` |
+| Rapport d'incident en Markdown | `GET /incidents/{id}/rapport` |
+| Rapport d'incident en PDF | `GET /incidents/{id}`, mis en page par la console |
 | État de l'agent et moteur | `GET /sante` |
 
 Fichiers : `app.py` (la page), `shield_ui.py` (client HTTP et mise en forme, sans
-Streamlit), `tests/` (pytest), `.streamlit/config.toml` (thème clair, sans télémétrie).
+Streamlit), `rapport_pdf.py` (rapport PDF, avec fpdf2), `tests/` (pytest), `.streamlit/config.toml` (thème clair, sans télémétrie).
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                  # 12 tests, sans réseau
+pytest                  # 33 tests, sans réseau
 streamlit run app.py
 ```
