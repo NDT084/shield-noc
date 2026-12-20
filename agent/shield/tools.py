@@ -245,7 +245,17 @@ def outil_scan_ports(a: ScanPortsArgs, ctx: ContexteOutil) -> dict:
     ip = resoudre_cible(a.host, ctx.cfg)
     with ThreadPoolExecutor(max_workers=len(a.ports)) as pool:
         resultats = list(pool.map(lambda p: _tester_port(ip, p), a.ports))
-    return {"cible": a.host, "ip": ip, "protocole": "tcp", "ports": resultats}
+    res = {"cible": a.host, "ip": ip, "protocole": "tcp", "ports": resultats}
+    # Le silence ne prouve pas un pare-feu : une machine éteinte ne répond pas non plus
+    if all(p["etat"] in ("filtre", "hote_injoignable") for p in resultats):
+        r = executer(["ping", "-n", "-c", "2", "-i", "0.5", "-W", "1", "-w", "3", ip],
+                     timeout_s=5, limite=ctx.cfg.max_output_chars)
+        if analyser_ping(r.sortie)["verdict"] == "injoignable":
+            for p in resultats:
+                p["etat"] = "hote_injoignable"
+            res["remarque"] = ("la machine ne répond pas non plus au ping : elle est arrêtée ou "
+                               "débranchée, ce n'est pas un port filtré")
+    return res
 
 
 NON_IMPRIMABLE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
@@ -269,11 +279,35 @@ def outil_lire_logs(a: LireLogsArgs, ctx: ContexteOutil) -> dict:
     }
 
 
+def _machine_injoignable(cible: str, ctx: ContexteOutil) -> bool:
+    """D'après le dernier test de cette machine dans l'incident (faux si elle n'a pas été testée)."""
+    if ctx.db is None or ctx.incident_id is None:
+        return False
+    for appel in reversed(ctx.db.detail_incident(ctx.incident_id)["appels_outils"]):
+        if appel["outil"] not in ("ping", "scan_ports") or not appel["succes"]:
+            continue
+        try:
+            res = json.loads(appel["sortie"])
+        except ValueError:
+            continue
+        if res.get("ip") != LAB_HOSTS[cible]:
+            continue
+        if appel["outil"] == "ping":
+            return res.get("verdict") == "injoignable"
+        return any(p.get("etat") == "hote_injoignable" for p in res.get("ports") or [])
+    return False
+
+
 def outil_proposer_correction(a: ProposerCorrectionArgs, ctx: ContexteOutil) -> dict:
     if a.action == "redemarrer_dnsmasq" and a.cible != "target-dns":
         raise ValueError("redemarrer_dnsmasq ne s'applique qu'à target-dns")
     if a.action == "supprimer_regle_filtrage" and a.port is None:
         raise ValueError("supprimer_regle_filtrage demande un port")
+    if a.action != "redemarrer_conteneur" and _machine_injoignable(a.cible, ctx):
+        raise ValueError(
+            f"{a.cible} ne répond pas au ping (100 % de perte) : la machine est arrêtée, {a.action} "
+            f"ne peut rien réparer. Rappelle proposer_correction avec action=redemarrer_conteneur "
+            f"et cible={a.cible}, et corrige la cause.")
     correction_id = None
     if ctx.db is not None and ctx.incident_id is not None:
         correction_id = ctx.db.ajouter_correction(
@@ -305,7 +339,8 @@ OUTILS: dict[str, Outil] = {
         Outil("dns_lookup", DnsLookupArgs, outil_dns_lookup,
               "Résout un nom auprès du serveur DNS du labo (172.20.0.53)."),
         Outil("scan_ports", ScanPortsArgs, outil_scan_ports,
-              "Teste l'état de ports TCP précis (ouvert, fermé, filtré) sur une cible du labo."),
+              "Teste l'état de ports TCP précis (ouvert, fermé, filtré, ou machine "
+              "injoignable) sur une cible du labo."),
         Outil("lire_logs", LireLogsArgs, outil_lire_logs,
               "Lit les dernières lignes d'un journal du labo (nginx_access, nginx_error, dnsmasq)."),
         Outil("proposer_correction", ProposerCorrectionArgs, outil_proposer_correction,

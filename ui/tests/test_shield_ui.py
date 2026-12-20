@@ -46,7 +46,10 @@ def test_resume_autres_outils():
     import json
     scan = {"outil": "scan_ports", "succes": 1,
             "sortie": json.dumps({"ports": [{"port": 80, "etat": "filtre", "duree_ms": 2000}]})}
-    assert ui.resume_appel(scan) == "port 80 filtre"
+    assert ui.resume_appel(scan) == "port 80 filtré"
+    arretee = {"outil": "scan_ports", "succes": 1,
+               "sortie": json.dumps({"ports": [{"port": 53, "etat": "hote_injoignable"}]})}
+    assert ui.resume_appel(arretee) == "port 53 : machine injoignable"
     erreur = {"outil": "ping", "succes": 0, "sortie": json.dumps({"erreur": "arguments refusés"})}
     assert ui.resume_appel(erreur) == "erreur : arguments refusés"
     tronquee = {"outil": "lire_logs", "succes": 1, "sortie": '{"lignes": ["a", "b'}

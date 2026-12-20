@@ -17,7 +17,7 @@ Méthode :
 1. Connectivité IP : ping de la cible concernée. Ping KO à 100 % : hôte ou conteneur arrêté.
 2. DNS : dns_lookup du nom. Si la résolution échoue, vérifie que l'IP du serveur DNS répond au ping.
 3. Ports et services : scan_ports sur les ports utiles. "filtre" = paquets jetés (pare-feu),
-   "ferme" = service arrêté.
+   "ferme" = service arrêté, "hote_injoignable" = machine arrêtée (redemarrer_conteneur).
 4. Performance : pertes de paquets ou latence moyenne au-dessus de 100 ms = dégradation.
 5. Logs : lire_logs pour confirmer.
 Avant chaque appel d'outil, écris une phrase courte qui dit ce que tu vérifies et pourquoi.

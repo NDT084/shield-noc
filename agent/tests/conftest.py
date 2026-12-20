@@ -49,17 +49,23 @@ def faux_labo(monkeypatch):
         from shield.runner import Resultat
         panne, binaire, cible = etat["panne"], cmd[0], cmd[-1]
         if binaire == "ping":
+            if panne == "dns-container-down" and cible == "172.20.0.53":
+                return Resultat(1, SORTIE_PING_KO.replace("172.20.0.10", cible))
             if panne == "container-down" and cible == "172.20.0.10":
                 return Resultat(1, SORTIE_PING_KO)
             if panne == "netem" and cible == "172.20.0.10":
                 return Resultat(0, SORTIE_PING_NETEM)
             return Resultat(0, SORTIE_PING_OK.replace("172.20.0.10", cible))
         if binaire == "dig":
-            return Resultat(9, SORTIE_DIG_REFUSE) if panne == "dns-down" else Resultat(0, SORTIE_DIG_OK)
+            if panne in ("dns-down", "dns-container-down"):
+                return Resultat(9, SORTIE_DIG_REFUSE)
+            return Resultat(0, SORTIE_DIG_OK)
         return Resultat(0, "traceroute to x\n 1  172.20.0.10  0.1 ms\n")
 
     def faux_port(ip, port, timeout=2.0):
-        etat_port = "filtre" if etat["panne"] == "port-drop" and port == 80 else "ouvert"
+        silence = {"port-drop": ("172.20.0.10", 80), "container-down": ("172.20.0.10", port),
+                   "dns-container-down": ("172.20.0.53", port)}.get(etat["panne"])
+        etat_port = "filtre" if silence == (ip, port) else "ouvert"
         return {"port": port, "etat": etat_port, "duree_ms": 2000 if etat_port == "filtre" else 1}
 
     monkeypatch.setattr(tools, "executer", faux_executer)

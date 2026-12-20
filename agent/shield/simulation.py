@@ -93,10 +93,11 @@ def prochaine_etape(h: list[tuple[str, dict, dict]], cible: str) -> SimpleNamesp
                       "aucune", "aucune")
 
     # 1. Connectivité IP
-    if "ping" not in faits:
+    pings = [r for n, a, r in h if n == "ping" and a.get("host") == cible]
+    if not pings:
         return _reponse([_texte(f"Je commence par la couche IP : ping de {cible}."),
                          _outil("ping", {"host": cible, "count": 4})], "tool_use")
-    ping = faits["ping"]
+    ping = pings[-1]
     if ping.get("verdict") == "injoignable":
         return _reponse([
             _texte(f"{cible} ne répond à aucun ping : l'hôte ou son conteneur est arrêté."),

@@ -51,7 +51,7 @@ def tests_bons(appels: list[dict], alerte: str = "") -> bool:
                 dns = True
         else:
             for p in res.get("ports") or []:
-                if p.get("etat") == "filtre":
+                if p.get("etat") in ("filtre", "hote_injoignable"):
                     return False
                 if res.get("ip") == IP_SITE and p.get("port") == 80:
                     if p.get("etat") != "ouvert" or (p.get("duree_ms") or 0) > LENTEUR_MS:
