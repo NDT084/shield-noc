@@ -226,6 +226,7 @@ ICONES = {
     "conclusion": ":material/flag:",
     "validation": ":material/how_to_reg:",
     "retest": ":material/fact_check:",
+    "verification": ":material/checklist:",
     "erreur": ":material/error:",
     "repli": ":material/swap_horiz:",
 }
@@ -286,10 +287,14 @@ def decision(inc: dict) -> None:
                     with st.spinner("Correction en cours, puis re-test de vérification…"):
                         try:
                             r = api.valider(c["id"], valideur)
-                            etat.message = ("success", "Correction appliquée : le re-test confirme "
-                                            "que la panne est résolue.") if r["statut"] == "resolue" \
-                                else ("error", "Correction exécutée, mais le re-test voit encore "
-                                      "la panne.")
+                            if r.get("pannes_restantes"):
+                                etat.message = ("warning", ui.texte_restes(r))
+                            else:
+                                etat.message = (
+                                    ("success", "Correction appliquée : le re-test confirme que la "
+                                                "panne est résolue.") if r["statut"] == "resolue"
+                                    else ("error", "Correction exécutée, mais le re-test voit "
+                                                   "encore la panne."))
                         except ui.ApiErreur as exc:
                             etat.message = ("error", str(exc))
                     st.rerun()

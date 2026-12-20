@@ -101,3 +101,10 @@ def test_long_rapport_sur_plusieurs_pages():
     lecteur, texte = _lire(inc)
     assert len(lecteur.pages) > 2
     assert f"Page {len(lecteur.pages)} / {len(lecteur.pages)}" in texte
+
+
+def test_panne_restante_dans_le_pdf():
+    inc = incident_dns("partiel", "resolue")
+    inc["pannes_restantes"] = ["le port 80 de target-web est filtré"]
+    _, texte = _lire(inc)
+    assert "Réparé en partie" in texte and "le port 80 de target-web est filtré" in texte

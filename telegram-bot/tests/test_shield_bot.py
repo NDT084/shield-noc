@@ -231,3 +231,32 @@ def test_jeton_envoye_seulement_pour_decider():
     run(scenario())
     assert vus == [("/incidents", None), ("/corrections/3/valider", "secret"),
                    ("/corrections/3/refuser", "secret")]
+
+
+def _partiel():
+    inc = incident_dns(7, "partiel", "resolue")
+    inc["pannes_restantes"] = ["le port 80 de target-web est filtré"]
+    return inc
+
+
+def test_panne_restante_dite_apres_la_decision():
+    inc = _partiel()
+    texte = sb.texte_incident(inc) + sb.texte_decision(inc["corrections"][0], inc)
+    assert "Réparé en partie" in texte and "il en reste une autre" in texte
+    assert "port 80 de target-web est filtré" in texte and "Renvoyez une alerte" in texte
+    resolu = incident_dns(7, "resolu", "resolue")
+    assert "reste" not in sb.texte_decision(resolu["corrections"][0], resolu)
+
+
+def test_employe_pas_prevenu_que_c_est_repare_si_une_panne_reste():
+    import asyncio
+    from types import SimpleNamespace
+    envoyes = []
+
+    async def envoyer(chat_id, texte, **k):
+        envoyes.append(texte)
+    suivi = sb.Suivi()
+    suivi.signalements[7] = 55
+    asyncio.run(sb.prevenir_employes(SimpleNamespace(send_message=envoyer), FausseApi(_partiel()),
+                                     suivi, 1))
+    assert len(envoyes) == 1 and "pas encore réglé" in envoyes[0]

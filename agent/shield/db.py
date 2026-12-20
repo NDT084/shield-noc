@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS incidents (
     cree_le TEXT NOT NULL,
     source TEXT NOT NULL,
     alerte TEXT NOT NULL,
-    statut TEXT NOT NULL,           -- en_cours, diagnostique, attente_validation, resolu, echec, incomplet
+    statut TEXT NOT NULL,           -- en_cours, diagnostique, attente_validation, resolu, partiel, echec, incomplet
     mode_llm TEXT,
     modele TEXT,
     diagnostic TEXT,
@@ -29,7 +29,7 @@ CREATE TABLE IF NOT EXISTS etapes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     incident_id INTEGER NOT NULL REFERENCES incidents(id),
     horodatage TEXT NOT NULL,
-    type TEXT NOT NULL,             -- raisonnement, appel_outil, conclusion, repli, erreur
+    type TEXT NOT NULL,             -- raisonnement, appel_outil, conclusion, retest, verification, repli, erreur
     contenu TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS appels_outils (
@@ -61,6 +61,7 @@ CREATE TABLE IF NOT EXISTS corrections (
 """
 
 LIMITE_SORTIE = 4000
+PREFIXE_RESTES = "Vérification complète, il reste une panne : "
 
 
 def maintenant() -> str:
@@ -122,7 +123,17 @@ class Database:
             "SELECT * FROM appels_outils WHERE incident_id = ? ORDER BY id", (incident_id,))
         inc["corrections"] = self.corrections(incident_id)
         inc["aucune_panne"] = aucune_panne(inc)
+        inc["pannes_restantes"] = self._pannes_restantes(inc)
         return inc
+
+    @staticmethod
+    def _pannes_restantes(inc: dict) -> list[str]:
+        """Ce que la vérification complète a encore vu en panne (vide si l'incident est résolu)."""
+        if inc["statut"] != "partiel":
+            return []
+        texte = next((e["contenu"] for e in reversed(inc["etapes"])
+                      if e["type"] == "verification"), "")
+        return texte.removeprefix(PREFIXE_RESTES).split(" ; ") if texte else []
 
     # --- étapes et appels ----------------------------------------------------
     def ajouter_etape(self, incident_id: int, type_: str, contenu: str) -> None:

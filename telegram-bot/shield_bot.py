@@ -155,7 +155,7 @@ class ApiAgent:
                                    json={"decide_par": decide_par})
 
     async def refuser(self, correction_id: int, decide_par: str, motif: str = "") -> dict:
-        return await self._requete("POST", f"/corrections/{correction_id}/refuser",
+        return await self._requete("POST", f"/corrections/{correction_id}/refuser", timeout=60,
                                    headers={"X-Validation-Token": self.jeton},
                                    json={"decide_par": decide_par, "motif": motif})
 
@@ -168,6 +168,7 @@ STATUTS_INCIDENT = {
     "diagnostique": "Diagnostiqué",
     "attente_validation": "À valider",
     "resolu": "Résolu",
+    "partiel": "Réparé en partie",
     "echec": "Échec",
     "incomplet": "Incomplet",
 }
@@ -304,8 +305,8 @@ def texte_incident(inc: dict) -> str:
     return "\n".join(lignes)
 
 
-def texte_decision(c: dict) -> str:
-    """Ligne ajoutée sous l'incident une fois la correction décidée."""
+def texte_decision(c: dict, inc: dict | None = None) -> str:
+    """Lignes ajoutées sous l'incident une fois la correction décidée."""
     statut = c.get("statut")
     libelle = STATUTS_CORRECTION.get(statut or "", statut or "inconnu")
     marque = {"resolue": "✅", "echec": "❌", "refusee": "🚫"}.get(statut or "", "⏳")
@@ -316,6 +317,11 @@ def texte_decision(c: dict) -> str:
         if c.get("decide_le"):
             txt += f" à {_e(str(c['decide_le'])[11:19])} (UTC)"
         txt += "."
+    if (inc or {}).get("statut") == "partiel":
+        restes = ", ".join(inc.get("pannes_restantes") or [])
+        txt += ("\n\n⚠️ <b>Première panne réparée, mais il en reste une autre.</b>"
+                + (f"\nEncore en panne : {_e(restes)}." if restes else "")
+                + "\nRenvoyez une alerte.")
     return txt
 
 
@@ -408,7 +414,7 @@ async def verifier(bot: Any, api: ApiAgent, suivi: Suivi, chat_id: int) -> int:
         attente = correction_en_attente(inc)
         texte = texte_incident(inc)
         if not attente and derniere_correction(inc):
-            texte += "\n\n" + texte_decision(derniere_correction(inc))
+            texte += "\n\n" + texte_decision(derniere_correction(inc), inc)
         msg = await bot.send_message(chat_id, texte, parse_mode="HTML",
                                      reply_markup=clavier(attente["id"]) if attente else None)
         if attente:
@@ -427,7 +433,7 @@ async def verifier(bot: Any, api: ApiAgent, suivi: Suivi, chat_id: int) -> int:
         if c is None or c.get("statut") not in CORRECTION_FINALE:
             continue
         suivi.messages.pop(correction_id, None)
-        await editer(bot, chat_id, message_id, texte_incident(inc) + "\n\n" + texte_decision(c))
+        await editer(bot, chat_id, message_id, texte_incident(inc) + "\n\n" + texte_decision(c, inc))
     return envoyes
 
 
@@ -543,6 +549,8 @@ async def decider(bot: Any, api: ApiAgent, suivi: Suivi, chat_id: int, message_i
             c = await api.refuser(correction_id, decide_par, "Refusée depuis Telegram")
         incident_id = c.get("incident_id", incident_id)
         notification = "Correction appliquée." if action == "valider" else "Correction refusée."
+        if c.get("pannes_restantes"):
+            notification = "Panne réparée, mais il en reste une autre."
         erreur = None
     except ApiErreur as exc:
         c, erreur, notification = None, str(exc), _court(str(exc), 190)
@@ -559,7 +567,7 @@ async def decider(bot: Any, api: ApiAgent, suivi: Suivi, chat_id: int, message_i
     if erreur:
         texte += f"\n\n⚠️ {_e(erreur)}"
     if c:
-        texte += "\n\n" + texte_decision(c)
+        texte += "\n\n" + texte_decision(c, inc)
     # Si la correction attend toujours (API injoignable), on remet les boutons
     encore = c is not None and c.get("statut") == "en_attente"
     if encore and incident_id is not None:

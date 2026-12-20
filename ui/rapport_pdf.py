@@ -201,6 +201,10 @@ def rapport_pdf(inc: dict) -> bytes:
         pdf.fiche(lignes)
         pdf.ln(3)
 
+    if inc.get("statut") == "partiel":
+        pdf.texte(ui.texte_restes(inc))
+        pdf.ln(3)
+
     pdf.titre("Enquête : les outils appelés")
     appels = inc.get("appels_outils") or []
     if not appels:

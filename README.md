@@ -96,7 +96,9 @@ correction. Une démo se déroule donc ainsi :
 1. Dans un terminal : `docker compose exec injector inject dns-down`.
 2. Dans la console : choisir « Problème DNS » et cliquer sur **Envoyer l'alerte**.
 3. Suivre l'enquête en direct, puis cliquer sur **Valider et exécuter** : la correction
-   passe par l'injecteur et un re-test confirme que la panne a disparu.
+   passe par l'injecteur et un re-test confirme que la panne a disparu. SHIELD vérifie
+   ensuite tout le chemin (les deux machines, le DNS, le port 80) : s'il reste une autre
+   panne, l'incident passe en « Réparé en partie » et il faut renvoyer une alerte.
 
 Pour lancer la console hors Docker, contre une API déjà démarrée :
 

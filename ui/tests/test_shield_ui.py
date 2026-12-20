@@ -170,3 +170,12 @@ def test_carte_deduite_des_outils():
                                       ports=[{"port": 443, "etat": "ferme"}])]}
     assert ui.etat_carte(autre)["target-web"] == "lent"
     assert "en panne" in ui.svg_carte(incident_dns())
+
+
+def test_panne_restante():
+    inc = incident_dns("partiel", "resolue")
+    inc["pannes_restantes"] = ["target-dns est lent ou perd des paquets"]
+    p = ui.parcours(inc)
+    assert p["etats"][-1] == "erreur" and "il en reste une autre (target-dns est lent" in p["consigne"]
+    assert ui.etat_carte(inc)["target-dns"] == "panne"   # et plus « réparé »
+    assert ui.libelle_incident("partiel")[0] == "Réparé en partie"

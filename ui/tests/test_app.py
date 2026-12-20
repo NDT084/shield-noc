@@ -3,6 +3,8 @@ import os
 
 from streamlit.testing.v1 import AppTest
 
+from tests.conftest import incident_dns
+
 APP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "app.py")
 
 
@@ -72,3 +74,16 @@ def test_api_injoignable(monkeypatch):
     monkeypatch.setattr(shield_ui, "Api", ApiMorte)
     at = _app()
     assert any("ne répond pas" in e.value for e in at.error)
+
+
+def test_valider_mais_une_autre_panne_reste(fausse_api, monkeypatch):
+    def valider(self, correction_id, decide_par):
+        inc = fausse_api.incident_courant = incident_dns("partiel", "resolue")
+        inc["pannes_restantes"] = ["target-web ne répond pas"]
+        return {"id": correction_id, "statut": "resolue",
+                "pannes_restantes": inc["pannes_restantes"]}
+    monkeypatch.setattr(fausse_api, "valider", valider)
+    at = _app()
+    next(b for b in at.button if b.label == "Valider et exécuter").click().run()
+    assert not at.exception and not any("résolue" in s.value for s in at.success)
+    assert any("il en reste une autre (target-web ne répond pas)" in w.value for w in at.warning)

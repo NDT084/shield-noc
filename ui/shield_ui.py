@@ -24,6 +24,7 @@ STATUTS_INCIDENT: dict[str, tuple[str, str]] = {
     "diagnostique": ("Diagnostiqué", "gray"),
     "attente_validation": ("À valider", "orange"),
     "resolu": ("Résolu", "green"),
+    "partiel": ("Réparé en partie", "orange"),
     "echec": ("Échec", "red"),
     "incomplet": ("Incomplet", "violet"),
 }
@@ -132,7 +133,7 @@ class Api:
                              json={"decide_par": decide_par}).json()
 
     def refuser(self, correction_id: int, decide_par: str, motif: str = "") -> dict:
-        return self._requete("POST", f"/corrections/{correction_id}/refuser",
+        return self._requete("POST", f"/corrections/{correction_id}/refuser", timeout=60,
                              headers={"X-Validation-Token": self.jeton},
                              json={"decide_par": decide_par, "motif": motif}).json()
 
@@ -298,6 +299,12 @@ PARCOURS: list[tuple[str, str]] = [
 ]
 
 
+def texte_restes(inc: dict) -> str:
+    restes = ", ".join(inc.get("pannes_restantes") or [])
+    return ("Première panne réparée, mais il en reste une autre"
+            + (f" ({restes})" if restes else "") + ". Renvoyez une alerte.")
+
+
 def parcours(inc: dict | None) -> dict[str, Any]:
     """{"etats": état de chaque étape (fait, actif, erreur, attente), "consigne": quoi faire}."""
     def etats(courant: int, etat: str) -> list[str]:
@@ -319,6 +326,8 @@ def parcours(inc: dict | None) -> dict[str, Any]:
                 "consigne": "À vous : lisez la cause, puis validez ou refusez la correction."}
     if statut == "resolu":
         return {"etats": ["fait"] * 4, "consigne": "Panne résolue, confirmée par le re-test."}
+    if statut == "partiel":
+        return {"etats": etats(3, "erreur"), "consigne": texte_restes(inc)}
     if statut == "echec" and "echec" in corrections:
         return {"etats": etats(3, "erreur"),
                 "consigne": "La correction est passée, mais la panne est toujours là. "
@@ -379,6 +388,10 @@ def etat_carte(inc: dict | None) -> dict[str, str]:
     for c in (inc or {}).get("corrections") or []:
         if c.get("statut") == "resolue" and c.get("cible") in etats:
             etats[c["cible"]] = "repare"
+    for reste in (inc or {}).get("pannes_restantes") or []:
+        for hote in etats:
+            if hote in reste:
+                etats[hote] = "panne"
     return etats
 
 

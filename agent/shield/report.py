@@ -53,5 +53,8 @@ def rapport_markdown(inc: dict) -> str:
                      + (f" (motif : {c['motif']})" if c.get("motif") else ""))
         if c.get("resultat_retest"):
             l.append(f"  - Re-test : `{c['resultat_retest'][:300]}`")
+    if inc.get("pannes_restantes"):
+        l += ["", f"**Il reste une panne :** {', '.join(inc['pannes_restantes'])}. "
+                  "Renvoyer une alerte."]
     l.append("")
     return "\n".join(l)
