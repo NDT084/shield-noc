@@ -1,0 +1,4 @@
+# Vérification de types dans l'éditeur : utilise les dépendances du .venv local.
+project-excludes = [".venv/**"]
+search-path = ["."]
+site-package-path = [".venv/Lib/site-packages"]
