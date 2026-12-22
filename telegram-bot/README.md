@@ -7,6 +7,6 @@ du README principal.
 
 - `shield_bot.py` : client de l'API, mise en forme des messages, suivi des incidents, décisions.
   Testable sans réseau.
-- `bot.py` : commandes `/start` (donne l'identifiant du chat), `/etat` et `/panne <message>`, message
-  libre avec confirmation, boutons, interrogation de l'API toutes les `TELEGRAM_INTERVALLE_S` secondes.
-- `tests/` : 49 tests avec une fausse API et un faux Telegram (`pytest`).
+- `bot.py` : commandes `/start` (donne l'identifiant du chat), `/etat` et `/panne <message>`, liste de
+  problèmes à choisir, message libre avec confirmation, boutons, interrogation de l'API toutes les `TELEGRAM_INTERVALLE_S` secondes.
+- `tests/` : 86 tests avec une fausse API et un faux Telegram (`pytest`).

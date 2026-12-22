@@ -36,8 +36,12 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         return
     chat_id = chat.id
     log.info("/start reçu du chat %s", chat_id)
-    await message.reply_text(sb.texte_start(chat_id, config.chat_id, chat_id in config.chats_employes),
-                             parse_mode="HTML")
+    texte = sb.texte_start(chat_id, config.chat_id, chat_id in config.chats_employes)
+    if config.peut_signaler(chat_id):
+        context.bot_data["suivi"].a_decrire.discard(chat_id)
+        await message.reply_text(texte, parse_mode="HTML", reply_markup=sb.clavier_problemes())
+    else:
+        await message.reply_text(texte, parse_mode="HTML")
 
 
 async def cmd_etat(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -58,7 +62,7 @@ NON_AUTORISE = ("Ce chat n'est pas autorisé à signaler une panne. Envoie /star
 
 
 async def cmd_panne(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """/panne <message> : l'enquête part tout de suite."""
+    """/panne <message> : l'enquête part tout de suite. /panne seul : la liste des problèmes."""
     config: sb.Config = context.bot_data["config"]
     chat, message = update.effective_chat, update.effective_message
     if chat is None or message is None:
@@ -66,13 +70,17 @@ async def cmd_panne(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not config.peut_signaler(chat.id):
         await message.reply_text(NON_AUTORISE)
         return
+    context.bot_data["suivi"].a_decrire.discard(chat.id)
+    if not context.args:
+        await message.reply_text(sb.CHOISIR, reply_markup=sb.clavier_problemes())
+        return
     await message.reply_text(
         await sb.signaler(context.bot_data["api"], context.bot_data["suivi"], chat.id,
                           " ".join(context.args or [])), parse_mode="HTML")
 
 
 async def message_libre(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Texte libre : on demande confirmation, pour qu'un « merci » ne lance pas d'enquête."""
+    """Texte libre : confirmation si le message parle d'une panne, sinon la liste des problèmes."""
     config: sb.Config = context.bot_data["config"]
     chat, message = update.effective_chat, update.effective_message
     if chat is None or message is None or not message.text:
@@ -80,9 +88,39 @@ async def message_libre(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     if not config.peut_signaler(chat.id):
         await message.reply_text(NON_AUTORISE)
         return
+    suivi: sb.Suivi = context.bot_data["suivi"]
+    decrit = chat.id in suivi.a_decrire
+    suivi.a_decrire.discard(chat.id)
+    if not decrit and not sb.parle_d_une_panne(message.text):
+        await message.reply_text(sb.HORS_SUJET, reply_markup=sb.clavier_problemes())
+        return
     envoye = await message.reply_text("Ndax jafe-jafe la ?\nEst-ce une panne à signaler ?",
                                       reply_markup=sb.clavier_signalement())
-    context.bot_data["suivi"].brouillons[(chat.id, envoye.message_id)] = message.text
+    suivi.brouillons[(chat.id, envoye.message_id)] = message.text
+
+
+async def bouton_probleme(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Choix dans la liste : l'enquête part avec une alerte claire, écrite d'avance."""
+    query = update.callback_query
+    if query is None or query.message is None:
+        return
+    config: sb.Config = context.bot_data["config"]
+    suivi: sb.Suivi = context.bot_data["suivi"]
+    chat_id, message_id = query.message.chat.id, query.message.message_id
+    if not config.peut_signaler(chat_id):
+        await query.answer("Ce chat n'est pas autorisé à signaler une panne.", show_alert=True)
+        return
+    await query.answer()
+    cle = (query.data or "").partition(":")[2]
+    suivi.a_decrire.discard(chat_id)
+    if cle == "autre":
+        suivi.a_decrire.add(chat_id)
+        reponse = sb.DECRIRE
+    elif cle in sb.PROBLEMES:
+        reponse = await sb.signaler(context.bot_data["api"], suivi, chat_id, sb.PROBLEMES[cle][1])
+    else:
+        reponse = "D'accord, rien n'est signalé."
+    await sb.editer(context.bot, chat_id, message_id, reponse)
 
 
 async def bouton_signaler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -177,6 +215,7 @@ def construire_application(config: sb.Config) -> Application:
     app.add_handler(CommandHandler("etat", cmd_etat))
     app.add_handler(CommandHandler("panne", cmd_panne))
     app.add_handler(CallbackQueryHandler(bouton_signaler, pattern=r"^signaler:(oui|non)$"))
+    app.add_handler(CallbackQueryHandler(bouton_probleme, pattern=r"^probleme:[a-z]+$"))
     app.add_handler(CallbackQueryHandler(bouton))
     # Texte libre en privé seulement : dans un groupe, les discussions ne sont pas des alertes
     app.add_handler(MessageHandler(

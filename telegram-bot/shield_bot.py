@@ -14,6 +14,7 @@ import html
 import logging
 import os
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
@@ -362,6 +363,10 @@ class Suivi:
     attente_dite: set[int] = field(default_factory=set)
     # (chat_id, message_id) -> message libre qui attend « Oui, signaler »
     brouillons: dict[tuple[int, int], str] = field(default_factory=dict)
+    # chats qui ont choisi « Autre problème » : leur prochain message est la description
+    a_decrire: set[int] = field(default_factory=set)
+    # chats dont l'alerte est en train de partir (deux clics rapides = une seule enquête)
+    envois: set[int] = field(default_factory=set)
     demarre: bool = False
     api_ok: bool = True
 
@@ -468,6 +473,44 @@ def texte_employe(cle: str, incident_id: int) -> str:
     return f"{MARQUES[cle]} <b>{_e(wolof)}</b>\n{_e(francais)}\n<i>Signalement n° {incident_id}</i>"
 
 
+# Liste proposée à l'employé : clé -> (texte du bouton, alerte envoyée à l'agent).
+# Les alertes sont celles de la console (ALERTES_DEMO dans ui/shield_ui.py).
+PROBLEMES = {
+    "injoignable": ("🌐 Le site ne répond plus", "Le site web.lab.local ne répond plus"),
+    "adresse": ("🔎 L'adresse du site est introuvable",
+                "Les utilisateurs n'arrivent plus à ouvrir web.lab.local"),
+    "charge": ("⌛ La page ne finit pas de charger", "Le site web.lab.local ne charge plus"),
+    "lent": ("🐢 Le site est très lent", "Le site web.lab.local est très lent"),
+}
+CHOISIR = "Choisis ton problème dans la liste :"
+HORS_SUJET = ("Je suis le bot SHIELD : je m'occupe seulement des pannes du site et du réseau.\n\n"
+              "Si tu as un problème, choisis-le dans la liste :")
+DECRIRE = ("Bindal sa jafe-jafe fii, ci wolof wala ci français.\n"
+           "Écris ton problème ici, en wolof ou en français.")
+
+# Mots qui annoncent un problème, sans accents. Simple tri local : aucun appel à l'IA, donc aucun
+# quota dépensé. Un mot oublié n'est pas grave, « Autre problème » accepte n'importe quel texte.
+_MOTS_PANNE = re.compile(
+    r"\b(?:pannes?|problemes?|bugs?|erreurs?|sites?|web|internet|reseaux?|connexions?|wi-?fi|dns"
+    r"|serveurs?|pages?|lente?s?|lenteurs?|ralenti\w*|bloque\w*|coupe\w*|injoignables?"
+    r"|inaccessibles?|introuvables?|(?:marche|fonctionne|repond|charge|ouvre|connecte)(?:nt)? (?:pas|plus)"
+    r"|sit|jafe|ubb\w*|yeex\w*|doxul|doxatul|menuma|menul)\b")
+
+
+def parle_d_une_panne(texte: str) -> bool:
+    sans_accents = "".join(c for c in unicodedata.normalize("NFD", texte.lower())
+                           if not unicodedata.combining(c))
+    return _MOTS_PANNE.search(" ".join(sans_accents.split())) is not None
+
+
+def clavier_problemes() -> InlineKeyboardMarkup:
+    lignes = [[InlineKeyboardButton(libelle, callback_data=f"probleme:{cle}")]
+              for cle, (libelle, _) in PROBLEMES.items()]
+    lignes.append([InlineKeyboardButton("✍️ Autre problème", callback_data="probleme:autre")])
+    lignes.append([InlineKeyboardButton("Aucun problème", callback_data="probleme:aucun")])
+    return InlineKeyboardMarkup(lignes)
+
+
 def clavier_signalement() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([[
         InlineKeyboardButton("🚨 Waaw / Oui, signaler", callback_data="signaler:oui"),
@@ -482,14 +525,18 @@ async def signaler(api: ApiAgent, suivi: Suivi, chat_id: int, message: str) -> s
         return "Décris le problème, par exemple : <code>/panne le site ne s'ouvre plus</code>"
     if len(message) > LONGUEUR_ALERTE:
         return f"Message trop long : {LONGUEUR_ALERTE} caractères au plus."
-    if chat_id in suivi.signalements.values():   # une alerte à la fois : le quota est limité
+    # Une alerte à la fois : le quota est limité
+    if chat_id in suivi.envois or chat_id in suivi.signalements.values():
         return "Ton signalement précédent est encore en cours. Tu auras la réponse ici."
+    suivi.envois.add(chat_id)
     try:
         incident_id = await api.alerter(message)
+        suivi.signalements[incident_id] = chat_id
     except ApiErreur as exc:
         log.warning("Signalement non transmis : %s", exc)
         return "⚠️ SHIELD est injoignable pour le moment. Préviens directement le technicien."
-    suivi.signalements[incident_id] = chat_id
+    finally:
+        suivi.envois.discard(chat_id)
     return texte_employe("recu", incident_id)
 
 
@@ -579,12 +626,12 @@ async def decider(bot: Any, api: ApiAgent, suivi: Suivi, chat_id: int, message_i
 def texte_start(chat_id: int, chat_configure: int | None, employe: bool = False) -> str:
     if employe:
         return ("Nuyu naa la. Bindal sa jafe-jafe fii, ci wolof wala ci français.\n\n"
-                "Bonjour, je suis le bot SHIELD. Écris ici ton problème, en wolof ou en français "
-                "(par exemple « le site ne s'ouvre plus »), et je préviens le technicien.")
+                "Bonjour, je suis le bot SHIELD. Choisis ton problème dans la liste, ou "
+                "écris-le ici en wolof ou en français (par exemple « le site ne s'ouvre plus »).")
     if chat_configure == chat_id:
         return ("Bonjour, je suis le bot SHIELD. Ce chat reçoit déjà les incidents, avec les "
-                "boutons Valider et Refuser.\n\nPour signaler une panne, écris-la ici, en français "
-                "ou en wolof.")
+                "boutons Valider et Refuser.\n\nPour signaler une panne, choisis-la dans la "
+                "liste ou écris-la ici, en français ou en wolof.")
     return ("Bonjour, je suis le bot SHIELD.\n\n"
             f"L'identifiant de ce chat est : <code>{chat_id}</code>\n\n"
             "Pour recevoir les incidents ici, mets cette ligne dans le fichier .env de SHIELD :\n"

@@ -141,8 +141,10 @@ les 5 secondes (`TELEGRAM_INTERVALLE_S` dans `.env` pour changer).
 
 ### Signaler une panne depuis Telegram, en français ou en wolof
 
-Un employé écrit son problème au bot, par exemple « Sit bi ubbikuwul » ou « le site ne s'ouvre
-plus », puis confirme avec le bouton. L'agent enquête, le technicien reçoit la cause en français
+Un employé choisit son problème dans une liste (`/start` ou `/panne`), ou l'écrit, par exemple
+« Sit bi ubbikuwul » ou « le site ne s'ouvre plus », puis confirme avec le bouton. Si le message ne
+parle pas d'une panne, le bot dit qu'il ne traite que les pannes et montre la liste. Ce tri se fait
+par mots-clés, sans appel à l'IA ; « Autre problème » accepte n'importe quelle description. L'agent enquête, le technicien reçoit la cause en français
 avec les boutons, et l'employé reçoit une réponse simple en wolof et en français.
 `/panne <message>` envoie l'alerte sans confirmation.
 
@@ -323,7 +325,7 @@ repli sur le modèle de secours,
 erreurs en français, boucle complète avec un faux Groq).
 Côté console, 38 tests : rapport PDF, étapes du parcours, carte du labo, lecture du diagnostic, chronologie des outils, messages d'erreur de
 l'API, et la page elle-même avec une fausse API (affichage, Valider, Envoyer l'alerte).
-Côté bot Telegram, 49 tests sans réseau, avec une fausse API et un faux Telegram : message
+Côté bot Telegram, 86 tests sans réseau, avec une fausse API et un faux Telegram : message
 d'incident, boutons, pas de doublon, valider, refuser, double clic, clic d'un autre chat
 refusé, API injoignable, `/start`, démarrage sans jeton, jeton masqué dans les logs.
 
