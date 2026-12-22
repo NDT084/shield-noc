@@ -72,6 +72,12 @@ class FausseApi:
                     return inc, c
         raise sb.ApiErreur("correction introuvable", 404)
 
+    @staticmethod
+    def _statut(inc, final):
+        """Comme la vraie API : l'incident attend tant qu'une correction attend."""
+        attend = any(c["statut"] == "en_attente" for c in inc["corrections"])
+        return "attente_validation" if attend else final
+
     async def alerter(self, message):
         self.appels.append(("alerter", message))
         self._verifier()
@@ -87,7 +93,7 @@ class FausseApi:
         if self.conflit or c["statut"] != "en_attente":
             raise sb.ApiErreur(f"correction déjà traitée (statut : {c['statut']})", 409)
         c.update(statut="resolue", decide_par=decide_par, decide_le="2026-12-19T10:05:01+00:00")
-        inc["statut"] = "resolu"
+        inc["statut"] = self._statut(inc, "resolu")
         return dict(c)
 
     async def refuser(self, correction_id, decide_par, motif=""):
@@ -98,7 +104,7 @@ class FausseApi:
             raise sb.ApiErreur(f"correction déjà traitée (statut : {c['statut']})", 409)
         c.update(statut="refusee", decide_par=decide_par, decide_le="2026-12-19T10:05:01+00:00",
                  motif=motif)
-        inc["statut"] = "diagnostique"
+        inc["statut"] = self._statut(inc, "diagnostique")
         return dict(c)
 
 

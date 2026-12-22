@@ -105,14 +105,22 @@ class ApiErreur(Exception):
         self.code = code
 
 
+# L'agent (uvicorn) ferme une connexion inactive après 5 s, soit le rythme du bot : il la réutilisait
+# parfois à l'instant de sa fermeture. Le bot la ferme donc le premier. Aucune requête n'est
+# renvoyée toute seule : une validation ne doit jamais partir deux fois.
+GARDE_CONNEXION_S = 2.0
+
+
 class ApiAgent:
     def __init__(self, base_url: str, timeout: float = 10.0,
                  transport: httpx.AsyncBaseTransport | None = None, jeton: str = ""):
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.jeton = jeton
-        self.client = httpx.AsyncClient(base_url=self.base_url, timeout=timeout,
-                                        transport=transport)
+        self.client = httpx.AsyncClient(
+            base_url=self.base_url, timeout=timeout, transport=transport,
+            limits=httpx.Limits(max_connections=100, max_keepalive_connections=20,
+                                keepalive_expiry=GARDE_CONNEXION_S))
 
     async def fermer(self) -> None:
         await self.client.aclose()
@@ -235,8 +243,8 @@ def libelle_action(action: str) -> str:
     return ACTIONS.get(action, action)
 
 
-def correction_en_attente(inc: dict) -> dict | None:
-    return next((c for c in inc.get("corrections") or [] if c.get("statut") == "en_attente"), None)
+def corrections_en_attente(inc: dict) -> list[dict]:
+    return [c for c in inc.get("corrections") or [] if c.get("statut") == "en_attente"]
 
 
 def derniere_correction(inc: dict) -> dict | None:
@@ -263,8 +271,12 @@ def limite_ia(inc: dict) -> str | None:
     return None
 
 
-def texte_incident(inc: dict) -> str:
-    """Message envoyé pour un incident dont l'enquête est terminée."""
+def texte_incident(inc: dict, correction: dict | None = None) -> str:
+    """Message envoyé pour un incident dont l'enquête est terminée.
+
+    `correction` : celle que le message décrit, la même que celle de ses boutons (par défaut, la
+    dernière). Une double panne donne un message par correction.
+    """
     if aucune_panne(inc):
         lignes = [f"✅ <b>Incident n° {_e(inc.get('id'))}</b> · Tout est correct",
                   "", f"<b>Alerte :</b> {_e(_court(inc.get('alerte')))}",
@@ -289,10 +301,13 @@ def texte_incident(inc: dict) -> str:
         lignes.append(f"⏳ L'IA a atteint sa limite gratuite avant de conclure : réessayer {_e(delai)}. "
                       "Ce n'est pas la preuve d'une panne." if delai
                       else "<i>L'agent n'a pas rendu de conclusion.</i>")
-    c = derniere_correction(inc)
+    c = correction or derniere_correction(inc)
     if c:
+        ids = [x.get("id") for x in inc.get("corrections") or []]
+        rang = f" ({ids.index(c.get('id')) + 1} sur {len(ids)})" \
+            if len(ids) > 1 and c.get("id") in ids else ""
         port = f", port {c['port']}" if c.get("port") else ""
-        lignes.append(f"<b>Correction proposée :</b> {_e(libelle_action(c.get('action', '?')))} "
+        lignes.append(f"<b>Correction proposée{rang} :</b> {_e(libelle_action(c.get('action', '?')))} "
                       f"sur {_e(c.get('cible', '?'))}{_e(port)}")
         if c.get("justification"):
             lignes.append(f"<b>Justification :</b> {_e(_court(c['justification'], 300))}")
@@ -323,6 +338,8 @@ def texte_decision(c: dict, inc: dict | None = None) -> str:
         txt += ("\n\n⚠️ <b>Première panne réparée, mais il en reste une autre.</b>"
                 + (f"\nEncore en panne : {_e(restes)}." if restes else "")
                 + "\nRenvoyez une alerte.")
+    if any(x.get("id") != c.get("id") for x in corrections_en_attente(inc or {})):
+        txt += "\n\n⏳ Une autre correction attend votre décision, dans son propre message."
     return txt
 
 
@@ -416,17 +433,22 @@ async def verifier(bot: Any, api: ApiAgent, suivi: Suivi, chat_id: int) -> int:
             continue
         if inc.get("statut") == "en_cours":
             continue
-        attente = correction_en_attente(inc)
-        texte = texte_incident(inc)
-        if not attente and derniere_correction(inc):
-            texte += "\n\n" + texte_decision(derniere_correction(inc), inc)
-        msg = await bot.send_message(chat_id, texte, parse_mode="HTML",
-                                     reply_markup=clavier(attente["id"]) if attente else None)
-        if attente:
-            suivi.messages[attente["id"]] = (inc["id"], msg.message_id)
-            suivi.incidents_des_corrections[attente["id"]] = inc["id"]
+        attente = corrections_en_attente(inc)
+        for c in attente:   # un message par correction : ses boutons n'agissent que sur elle
+            if c["id"] in suivi.incidents_des_corrections:
+                continue    # déjà envoyée, si Telegram a coupé entre deux messages
+            msg = await bot.send_message(chat_id, texte_incident(inc, c), parse_mode="HTML",
+                                         reply_markup=clavier(c["id"]))
+            suivi.messages[c["id"]] = (inc["id"], msg.message_id)
+            suivi.incidents_des_corrections[c["id"]] = inc["id"]
+            envoyes += 1
+        if not attente:
+            texte = texte_incident(inc)
+            if derniere_correction(inc):
+                texte += "\n\n" + texte_decision(derniere_correction(inc), inc)
+            await bot.send_message(chat_id, texte, parse_mode="HTML", reply_markup=None)
+            envoyes += 1
         suivi.vus.add(inc["id"])
-        envoyes += 1
 
     # Corrections décidées hors de Telegram : on retire les boutons et on affiche le résultat
     for correction_id, (incident_id, message_id) in list(suivi.messages.items()):
@@ -438,7 +460,7 @@ async def verifier(bot: Any, api: ApiAgent, suivi: Suivi, chat_id: int) -> int:
         if c is None or c.get("statut") not in CORRECTION_FINALE:
             continue
         suivi.messages.pop(correction_id, None)
-        await editer(bot, chat_id, message_id, texte_incident(inc) + "\n\n" + texte_decision(c, inc))
+        await editer(bot, chat_id, message_id, texte_incident(inc, c) + "\n\n" + texte_decision(c, inc))
     return envoyes
 
 
@@ -610,7 +632,7 @@ async def decider(bot: Any, api: ApiAgent, suivi: Suivi, chat_id: int, message_i
             inc = None
     if inc is not None:
         c = next((x for x in inc.get("corrections") or [] if x.get("id") == correction_id), c)
-    texte = texte_incident(inc) if inc else (texte_actuel or f"<b>Correction {correction_id}</b>")
+    texte = texte_incident(inc, c) if inc else (texte_actuel or f"<b>Correction {correction_id}</b>")
     if erreur:
         texte += f"\n\n⚠️ {_e(erreur)}"
     if c:
