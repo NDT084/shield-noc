@@ -325,7 +325,7 @@ repli sur le modèle de secours,
 erreurs en français, boucle complète avec un faux Groq).
 Côté console, 38 tests : rapport PDF, étapes du parcours, carte du labo, lecture du diagnostic, chronologie des outils, messages d'erreur de
 l'API, et la page elle-même avec une fausse API (affichage, Valider, Envoyer l'alerte).
-Côté bot Telegram, 86 tests sans réseau, avec une fausse API et un faux Telegram : message
+Côté bot Telegram, 98 tests sans réseau, avec une fausse API et un faux Telegram : message
 d'incident, boutons, pas de doublon, valider, refuser, double clic, clic d'un autre chat
 refusé, API injoignable, `/start`, démarrage sans jeton, jeton masqué dans les logs.
 
