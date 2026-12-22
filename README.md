@@ -338,7 +338,7 @@ docker compose cp agent-api:/app/data/shield.db ./data/shield.db
 curl http://localhost:8000/incidents/1/rapport > data/rapport-1.md
 ```
 
-## Avant la soutenance
+## Avant la démonstration
 
 - Faire un `docker compose build` avec Internet la veille : les images restent en cache.
 - Lancer `bash scripts/e2e.sh` sur la machine de démo, en particulier sous Windows.
