@@ -8,7 +8,7 @@ import html
 import json
 import os
 import re
-from typing import Any
+from typing import Any, Literal
 
 import requests
 
@@ -18,7 +18,9 @@ API_URL = os.environ.get("SHIELD_API_URL", "http://localhost:8000").rstrip("/")
 # --------------------------------------------------------------------------
 # Libellés
 # --------------------------------------------------------------------------
-STATUTS_INCIDENT: dict[str, tuple[str, str]] = {
+CouleurBadge = Literal["blue", "gray", "green", "orange", "red", "violet"]
+
+STATUTS_INCIDENT: dict[str, tuple[str, CouleurBadge]] = {
     # statut : (libellé, couleur du badge Streamlit)
     "en_cours": ("Enquête en cours", "blue"),
     "diagnostique": ("Diagnostiqué", "gray"),
@@ -29,7 +31,7 @@ STATUTS_INCIDENT: dict[str, tuple[str, str]] = {
     "incomplet": ("Incomplet", "violet"),
 }
 
-STATUTS_CORRECTION: dict[str, tuple[str, str]] = {
+STATUTS_CORRECTION: dict[str, tuple[str, CouleurBadge]] = {
     "en_attente": ("En attente de validation", "orange"),
     "refusee": ("Refusée", "gray"),
     "executee": ("Exécution en cours", "blue"),
@@ -64,11 +66,11 @@ PANNES_LABO: list[tuple[str, str, str]] = [
 STATUTS_ACTIFS = {"en_cours", "executee"}
 
 
-def libelle_incident(statut: str | None) -> tuple[str, str]:
+def libelle_incident(statut: str | None) -> tuple[str, CouleurBadge]:
     return STATUTS_INCIDENT.get(statut or "", (statut or "inconnu", "gray"))
 
 
-def libelle_correction(statut: str | None) -> tuple[str, str]:
+def libelle_correction(statut: str | None) -> tuple[str, CouleurBadge]:
     return STATUTS_CORRECTION.get(statut or "", (statut or "inconnu", "gray"))
 
 
@@ -165,7 +167,8 @@ def analyser_diagnostic(texte: str | None) -> dict[str, str]:
     res: dict[str, str] = {}
     for i, m in enumerate(reperes):
         fin = reperes[i + 1].start() if i + 1 < len(reperes) else len(texte)
-        res[m.lastgroup] = texte[m.end():fin].strip()
+        if m.lastgroup is not None:
+            res[m.lastgroup] = texte[m.end():fin].strip()
     return res
 
 
@@ -374,10 +377,10 @@ def etat_carte(inc: dict | None) -> dict[str, str]:
         res = lire_json(a.get("sortie"))
         if not a.get("succes") or not res:
             continue
-        hote = HOTES.get(res.get("ip"), res.get("cible"))
+        hote = HOTES.get(res.get("ip") or "", res.get("cible"))
         if a.get("outil") == "ping":
             noter(hote, {"joignable": "ok", "degrade": "lent",
-                         "injoignable": "panne"}.get(res.get("verdict"), "inconnu"))
+                         "injoignable": "panne"}.get(res.get("verdict") or "", "inconnu"))
         elif a.get("outil") == "scan_ports":
             utiles = [p.get("etat") for p in res.get("ports") or []
                       if (hote, p.get("port")) in {("target-web", 80), ("target-dns", 53)}]

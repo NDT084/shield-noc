@@ -9,7 +9,7 @@ import os
 import re
 
 from fpdf import FPDF
-from fpdf.fonts import FontFace
+from fpdf.fonts import FontFace, TTFFont
 
 import shield_ui as ui
 
@@ -57,7 +57,9 @@ class _Document(FPDF):
         self.add_font("dejavu", "", os.path.join(POLICES, "DejaVuSans.ttf"))
         self.add_font("dejavu", "B", os.path.join(POLICES, "DejaVuSans-Bold.ttf"))
         self.add_font("mono", "", os.path.join(POLICES, "DejaVuSansMono.ttf"))
-        self._connus = set(self.fonts["dejavu"].cmap) & set(self.fonts["mono"].cmap)
+        dejavu, mono = self.fonts["dejavu"], self.fonts["mono"]
+        assert isinstance(dejavu, TTFFont) and isinstance(mono, TTFFont)
+        self._connus = set(dejavu.cmap) & set(mono.cmap)
         self.set_title(f"Rapport d'incident SHIELD n° {numero}")
         self.set_creator("SHIELD Console")
         self.set_lang("fr")

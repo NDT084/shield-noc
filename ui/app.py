@@ -103,7 +103,7 @@ def signaler() -> None:
           "Décrivez ce que vous voyez. L'agent trouve la cause seul.")
     choix = st.pills("Symptôme", [*ui.ALERTES_DEMO, "Autre"], default=next(iter(ui.ALERTES_DEMO)),
                      label_visibility="collapsed")
-    texte = st.text_area("Votre message", value=ui.ALERTES_DEMO.get(choix, ""), key=f"msg-{choix}",
+    texte = st.text_area("Votre message", value=ui.ALERTES_DEMO.get(choix or "", ""), key=f"msg-{choix}",
                          placeholder="Exemple : la page du site reste blanche", height=80)
     if st.button("Envoyer l'alerte", type="primary", icon=":material/send:", width="stretch"):
         message = (texte or "").strip()
