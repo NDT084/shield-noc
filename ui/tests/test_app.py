@@ -42,7 +42,20 @@ def test_envoyer_alerte(fausse_api):
     at = _app()
     next(b for b in at.button if b.label == "Envoyer l'alerte").click().run()
     assert fausse_api.appels[0] == ("alerte", "Le site web.lab.local ne répond plus", "utilisateur")
-    assert at.session_state["selection"] == 8
+    assert at.session_state["selection"] is None   # on suit le plus récent
+
+
+def test_suit_une_alerte_venue_de_telegram(fausse_api):
+    at = _app()
+    next(b for b in at.button if b.label == "Envoyer l'alerte").click().run()
+    fausse_api.incident_courant = {**fausse_api.incident_courant, "id": 9, "statut": "en_cours",
+                                   "corrections": [], "diagnostic": None, "duree_s": None}
+    at.run()
+    assert "Incident n° 9" in _textes(at)
+    assert any('class="carte actif"' in m.value for m in at.markdown)
+    # Cliquer sur le plus récent ne fige pas la page dessus
+    next(b for b in at.button if "#9" in b.label).click().run()
+    assert at.session_state["selection"] is None
 
 
 def test_rapport_telechargeable_en_pdf(fausse_api):

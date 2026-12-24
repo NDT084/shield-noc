@@ -112,8 +112,10 @@ def signaler() -> None:
             st.warning("Écrivez au moins 3 caractères.")
             return
         try:
-            etat.selection = api.alerte(message, "utilisateur")
-            etat.message = ("toast", f"Alerte envoyée : incident n° {etat.selection}")
+            # On suit le plus récent, sans se fixer dessus : une alerte venue ensuite
+            # de Telegram s'affichera donc aussi en direct
+            etat.dernier_id, etat.selection = api.alerte(message, "utilisateur"), None
+            etat.message = ("toast", f"Alerte envoyée : incident n° {etat.dernier_id}")
             st.rerun()
         except ui.ApiErreur as exc:
             st.error(str(exc))
@@ -164,7 +166,7 @@ def liste_incidents() -> None:
         for inc in incidents:
             if st.button(ligne(inc), key=f"inc-{inc['id']}", width="stretch",
                          type="secondary" if inc["id"] == affiche else "tertiary"):
-                etat.selection = inc["id"]
+                etat.selection = None if inc["id"] == plus_recent else inc["id"]
                 st.rerun()
 
 
