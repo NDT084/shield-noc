@@ -2,12 +2,13 @@
 
 Lancement : streamlit run app.py   (SHIELD_API_URL=http://localhost:8000 par défaut)
 
-Disposition :
+Disposition, sur toute la largeur de l'écran :
     bandeau      titre et état de l'agent
     parcours     Signaler, Enquêter, Décider, Vérifier : où on en est et quoi faire
     gauche       signaler un problème, puis la liste des incidents
-    droite       l'incident affiché : carte du labo, cause, décision, puis onglets
-    bas          chiffres clés
+    centre       l'incident affiché : carte du labo
+    droite       cause, décision et chiffres clés
+    dessous      onglets Raisonnement et Rapport
 Chaque section porte une phrase qui dit à quoi elle sert.
 """
 from __future__ import annotations
@@ -127,7 +128,6 @@ def chiffres() -> None:
         incidents = api.incidents(200)
     except ui.ApiErreur:
         return
-    titre("monitoring", "Chiffres clés", "Le bilan de SHIELD depuis sa mise en route.")
     st.markdown(ui.html_chiffres(incidents), unsafe_allow_html=True)
 
 
@@ -180,7 +180,7 @@ def charger(incident_id: int) -> dict | None:
 
 
 @st.fragment(run_every=rythme)
-def synthese(incident_id: int) -> None:
+def entete(incident_id: int) -> None:
     inc = charger(incident_id)
     if inc is None:
         return
@@ -196,13 +196,24 @@ def synthese(incident_id: int) -> None:
         st.badge(libelle, color=couleur)
     st.caption(f"« {inc['alerte']} » · {ui.heure(inc['cree_le'])[:5]} UTC · diagnostic en {duree}")
 
-    g, d = st.columns(2, gap="small")
-    with g.container(border=True, key="carte", height="stretch"):
+
+@st.fragment(run_every=rythme)
+def carte(incident_id: int) -> None:
+    inc = charger(incident_id)
+    if inc is None:
+        return
+    with st.container(border=True, key="carte"):
         titre("hub", "Carte du labo", "Ce que les tests ont prouvé sur chaque machine.")
         st.markdown(ui.svg_carte(inc), unsafe_allow_html=True)
 
+
+@st.fragment(run_every=rythme)
+def cause(incident_id: int) -> None:
+    inc = charger(incident_id)
+    if inc is None:
+        return
     diag = ui.analyser_diagnostic(inc.get("diagnostic"))
-    with d.container(border=True, key="cause", height="stretch"):
+    with st.container(border=True, key="cause"):
         titre("search", "Cause", "La conclusion de l'agent, avec ses preuves.")
         if diag.get("cause"):
             st.markdown(f"##### {diag['cause']}")
@@ -373,7 +384,7 @@ if cible is None:
 bloc_parcours(cible)
 afficher_message()
 
-gauche, droite = st.columns([1, 2], gap="medium")
+gauche, droite = st.columns([1, 2.9], gap="small")
 with gauche:
     with st.container(border=True, key="signaler"):
         signaler()
@@ -385,17 +396,22 @@ with droite:
         st.markdown("### Aucun incident pour l'instant")
         st.caption("Signalez un problème à gauche : l'enquête s'affichera ici, en direct.")
         st.markdown(ui.svg_carte(None), unsafe_allow_html=True)
+        chiffres()
     else:
         inc = charger(cible)
         etat.signature = signature(inc)
         if inc is not None:
-            synthese(cible)
-            decision(inc)
+            entete(cible)
+            centre, cote = st.columns([1.2, 1], gap="small")
+            with centre:
+                carte(cible)
+            with cote:
+                cause(cible)
+                decision(inc)
+                chiffres()
             onglet_raisonnement, onglet_rapport = st.tabs(
                 [":material/psychology: Raisonnement", ":material/description: Rapport"])
             with onglet_raisonnement:
                 raisonnement(cible)
             with onglet_rapport:
                 rapport(inc)
-
-chiffres()

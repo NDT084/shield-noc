@@ -83,14 +83,16 @@ rafraîchit toutes les 2 secondes.
   cours est allumée, et une phrase dit quoi faire.
 - **À gauche :** « Signaler un problème » (4 symptômes prêts ou un message libre), puis la
   liste des incidents. La console suit le plus récent tant qu'on n'en choisit pas un autre.
-- **À droite :** l'incident affiché. La carte du labo a trois voyants par machine (machine,
-  service, liaison) et montre seulement ce que les tests ont prouvé, à côté de la cause et de ses
-  preuves. La correction proposée suit, avec
-  **Valider et exécuter** et **Refuser**, puis les onglets Raisonnement et Rapport.
-  Le rapport se télécharge en PDF ou en Markdown. La première page du PDF raconte l'incident sans
-  jargon ; les détails techniques suivent.
-- **En bas :** les chiffres clés. Les réglages (nom du validateur, rafraîchissement) sont dans
-  le menu repliable à gauche.
+- **Au centre :** la carte du labo, avec trois voyants par machine (machine, service, liaison).
+  Elle montre seulement ce que les tests ont prouvé.
+- **À droite :** la cause et ses preuves, la correction proposée avec **Valider et exécuter** et
+  **Refuser**, puis les chiffres clés.
+- **En dessous :** les onglets Raisonnement et Rapport. Le rapport se télécharge en PDF ou en
+  Markdown. La première page du PDF raconte l'incident sans jargon ; les détails techniques
+  suivent.
+
+La page occupe toute la largeur de l'écran ; F11 la met en plein écran. Les réglages (nom du
+validateur, rafraîchissement) sont dans le menu repliable à gauche.
 
 La console ne peut pas créer de panne : elle n'a ni le socket Docker ni le jeton de
 correction. Une démo se déroule donc ainsi :

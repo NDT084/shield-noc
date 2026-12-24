@@ -1,11 +1,18 @@
 /* Console SHIELD : poste de commande. Couleurs : cyan = actif, ambre = à décider, vert = réparé. */
 :root { --cyan: #19D3F3; --ambre: #FFB020; --vert: #2EE6A6; --rouge: #FF6B81; --ligne: #1E3A5F;
-  --panneau: #0A162B; --doux: #A9BCD6; }
+  --panneau: #0A162B; --doux: #A9BCD6; --trait: #2A5578;
+  --verre: linear-gradient(160deg, #11263f 0%, #0a172b 55%, #0a1a2c 100%); }
 .stApp { background-color: #050B18; background-image:
+  radial-gradient(60rem 36rem at 88% -8%, #19d3f31f, transparent 70%),
+  radial-gradient(50rem 40rem at 0% 100%, #2ee6a612, transparent 70%),
   linear-gradient(#19d3f30d 1px, transparent 1px), linear-gradient(90deg, #19d3f30d 1px, transparent 1px);
-  background-size: 44px 44px; }
+  background-size: auto, auto, 44px 44px, 44px 44px; }
 .stAppHeader { background: transparent; }
-.block-container { padding-top: 1.4rem; padding-bottom: 2rem; max-width: 1500px; }
+/* Toute la largeur de l'écran, comme dans une salle de contrôle */
+.stApp .block-container { padding: .8rem clamp(1rem, 1.6vw, 2.5rem) 1.5rem; max-width: none; }
+.block-container [data-testid="stVerticalBlock"] { gap: .7rem; }
+/* Streamlit remonte ce qui suit un titre : avec un écart réduit, les textes se chevaucheraient */
+[data-testid="stMarkdownContainer"]:has(h3, h4, h5, .marque, .parcours, .chiffres, .carte) { margin-bottom: 0 !important; }
 h1 { padding: 0 !important; font-size: 2.5rem !important; letter-spacing: .04em !important; }
 h3, h4, h5 { padding: 0 !important; }
 h5 { line-height: 1.35 !important; font-size: 1.2rem !important; }
@@ -14,39 +21,75 @@ h4 span[role="img"] { color: var(--cyan); }
 
 /* Logo et nom */
 .marque { display: flex; align-items: center; gap: 18px; padding-bottom: 12px; }
-.marque svg { flex: none; width: 76px; height: auto; }
+.marque svg { flex: none; width: 76px; height: auto; filter: drop-shadow(0 0 10px #19d3f366); }
 .marque p { margin: 2px 0 0 !important; color: var(--doux); }
 
-/* Panneaux : coin coupé, comme un écran d'instrument */
+/* État de l'agent */
+.st-key-bandeau [data-testid="stAlertContainer"] { border: 1px solid #2ee6a666; border-radius: 10px;
+  background: linear-gradient(100deg, #0d3a35, #0a2430); box-shadow: 0 0 18px #2ee6a622; }
+.st-key-bandeau [data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]) {
+  border-color: #ff6b8188; background: #3a1420; box-shadow: none; }
+
+/* Panneaux : verre sombre, coins lumineux */
 .st-key-signaler, .st-key-incidents, .st-key-carte, .st-key-cause, [class*="st-key-decision-"] {
-  background: var(--panneau); border-color: var(--ligne) !important; border-radius: 4px 18px 4px 4px !important; }
-[class*="st-key-decision-attente"] { border: 2px solid var(--ambre) !important; background: #1a1708; }
+  position: relative; background: var(--verre); border: 1px solid var(--trait) !important;
+  border-radius: 12px !important; box-shadow: inset 0 1px 0 #ffffff0d, 0 10px 28px #00000055; }
+.st-key-signaler::before, .st-key-incidents::before, .st-key-carte::before, .st-key-cause::before,
+[class*="st-key-decision-"]::before, .st-key-signaler::after, .st-key-incidents::after, .st-key-carte::after,
+.st-key-cause::after, [class*="st-key-decision-"]::after { content: ""; position: absolute; width: 22px;
+  height: 22px; pointer-events: none; border: 2px solid var(--cyan); }
+.st-key-signaler::before, .st-key-incidents::before, .st-key-carte::before, .st-key-cause::before,
+[class*="st-key-decision-"]::before { top: -1px; left: -1px; border-width: 2px 0 0 2px; border-top-left-radius: 12px; }
+.st-key-signaler::after, .st-key-incidents::after, .st-key-carte::after, .st-key-cause::after,
+[class*="st-key-decision-"]::after { right: -1px; bottom: -1px; border-width: 0 2px 2px 0;
+  border-bottom-right-radius: 12px; }
+[class*="st-key-decision-attente"] { border-color: var(--ambre) !important;
+  background: linear-gradient(160deg, #2a2208, #14130c); box-shadow: 0 0 24px #ffb02033; }
+[class*="st-key-decision-attente"]::before, [class*="st-key-decision-attente"]::after { border-color: var(--ambre); }
+
+/* Boutons */
+.stApp button[kind="primary"] { background: linear-gradient(180deg, #45e0fa, #14b4d3); border: 1px solid #7cebff;
+  color: #04202a; font-weight: 600; box-shadow: 0 0 16px #19d3f344; }
+.stApp button[kind="primary"]:hover { background: linear-gradient(180deg, #7cebff, #19c6e6); color: #04202a; }
 
 /* Parcours en 4 étapes */
 .parcours { list-style: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px;
   margin: 0 !important; padding: 0 !important; }
-.parcours li { display: flex; gap: 12px; align-items: center; margin: 0 !important; padding: 12px 24px !important;
-  background: var(--panneau); color: var(--doux);
-  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 50%, calc(100% - 16px) 100%, 0 100%, 16px 50%); }
-.parcours li:first-child { clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 50%, calc(100% - 16px) 100%, 0 100%); }
+.parcours li { position: relative; isolation: isolate; display: flex; gap: 12px; align-items: center;
+  margin: 0 !important; padding: 14px 28px !important; background: var(--trait); color: var(--doux);
+  --fond: linear-gradient(180deg, #10243c, #0a182b);
+  --forme: polygon(0 0, calc(100% - 18px) 0, 100% 50%, calc(100% - 18px) 100%, 0 100%, 18px 50%);
+  clip-path: var(--forme); }
+.parcours li:first-child { --forme: polygon(0 0, calc(100% - 18px) 0, 100% 50%, calc(100% - 18px) 100%, 0 100%); }
+/* Le fond, posé 1,5 px à l'intérieur, laisse voir la bordure de la flèche */
+.parcours li::before { content: ""; position: absolute; inset: 1.5px; z-index: -1; background: var(--fond);
+  clip-path: var(--forme); }
 .parcours b { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 50%;
   border: 2px solid currentColor; }
 .parcours strong { display: block; font: 600 1.1rem/1.3 Bahnschrift, 'Segoe UI', system-ui, sans-serif; color: #E6F1FF; }
 .parcours span { display: block; font-size: .85rem; line-height: 1.35; }
-.parcours .fait { background: #0b2a2e; } .parcours .fait b { color: var(--vert); }
-.parcours .actif { background: var(--cyan); color: #04202a; } .parcours .actif strong { color: #04141c; }
-.parcours .erreur { background: #3a1420; color: #FFD3DA; } .parcours .erreur b { color: var(--rouge); }
+.parcours .fait { background: #2ee6a699; --fond: linear-gradient(180deg, #0e3a3c, #0a2230); }
+.parcours .fait b { color: var(--vert); }
+.parcours .actif { background: #a5f3ff; --fond: linear-gradient(180deg, #45e0fa, #14b4d3); color: #04202a; }
+.parcours .actif strong { color: #04141c; }
+.parcours .erreur { background: var(--rouge); --fond: #3a1420; color: #FFD3DA; }
+.parcours .erreur b { color: var(--rouge); }
 .consigne { margin: 14px 0 10px !important; font-size: 1.15rem; font-weight: 600; }
 
 /* Carte du labo */
-.carte { display: block; width: 100%; max-width: 760px; margin: 0 auto; height: auto; }
+.carte { display: block; width: 100%; max-width: 1100px; margin: 0 auto; height: auto; }
 .carte text { fill: #E6F1FF; font-family: Bahnschrift, 'Segoe UI', system-ui, sans-serif; }
 .carte .nom { font-size: 22px; } .carte .detail { font-size: 18px; fill: var(--doux); }
 .carte .agent text { text-anchor: middle; font-size: 22px; } .carte .agent .detail { font-size: 17px; }
-.carte .agent path { fill: #0b3140; stroke: var(--cyan); stroke-width: 2.5; }
-.carte .noeud rect { fill: #0D1B33; stroke: #4B6387; stroke-width: 2; } .carte .noeud circle { fill: #4B6387; }
+.carte .agent path { fill: #0c3a4b; stroke: var(--cyan); stroke-width: 2.5; }
+.carte .agent .halo { fill: #19d3f314; stroke: #19d3f355; stroke-width: 1.5; }
+.carte .circuit { fill: none; stroke: #2A5578; stroke-width: 2; }
+.carte .borne circle { fill: #4B6387; }
+.carte .noeud rect { fill: #0D2038; stroke: #4B6387; stroke-width: 2; } .carte .noeud circle { fill: #4B6387; }
 /* Voyants : la couleur suit l'état, et le texte le redit */
 .carte .voyant circle { fill: none; stroke: #7C93B5; stroke-width: 2; }
+.carte .voyant path { fill: none; stroke: #04141c; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.carte .voyant.inconnu path { stroke: #7C93B5; }
 .carte .mesure { font-size: 18px; font-weight: 600; fill: #7C93B5; }
 .carte .voyant.ok circle { stroke: var(--cyan); } .carte .voyant.ok .mesure { fill: #E6F1FF; }
 .carte .voyant.lent circle { stroke: var(--ambre); } .carte .voyant.lent .mesure { fill: var(--ambre); }
@@ -56,28 +99,62 @@ h4 span[role="img"] { color: var(--cyan); }
 .carte .ok rect, .carte .lien.ok { stroke: var(--cyan); } .carte .ok circle { fill: var(--cyan); }
 .carte .lent rect, .carte .lien.lent { stroke: var(--ambre); } .carte .lent circle { fill: var(--ambre); }
 .carte .panne rect, .carte .lien.panne { stroke: var(--rouge); } .carte .panne circle { fill: var(--rouge); }
-.carte .panne rect { fill: #2b1220; } .carte .lien.panne { stroke-dasharray: 4 8; }
+.carte .panne rect { fill: #2b1220; } .carte .repare rect { fill: #0c2f33; } .carte .lien.panne { stroke-dasharray: 4 8; }
 .carte .repare rect, .carte .lien.repare { stroke: var(--vert); } .carte .repare circle { fill: var(--vert); }
 .carte.actif .lien { stroke-dasharray: 10 8; animation: flux 1s linear infinite; }
 @keyframes flux { to { stroke-dashoffset: -18; } }
+/* L'agent s'éclaire seulement pendant une vraie enquête */
+.carte.actif .halo { animation: halo 1.6s ease-in-out infinite alternate; }
+@keyframes halo { to { fill: #19d3f344; stroke: var(--cyan); } }
 
 /* Liste des incidents */
 .st-key-file button { justify-content: flex-start; text-align: left; padding: .4rem .7rem; min-height: 40px; }
 .st-key-file button > div, .st-key-file button [data-testid="stMarkdownContainer"] {
   justify-content: flex-start; width: 100%; text-align: left; }
-.st-key-file button[kind="secondary"] { border-color: var(--cyan); background: #0b3140; }
+.st-key-file button[kind="tertiary"] { border: 1px solid #1E3A5F; background: #0c1b30; }
+.st-key-file button[kind="tertiary"]:hover { border-color: var(--cyan); }
+.st-key-file button[kind="secondary"] { border-color: var(--cyan); background: #0b3140;
+  box-shadow: inset 3px 0 0 var(--cyan); }
 
 /* Chiffres clés */
-.chiffres { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-block: 1px solid var(--ligne); }
+.chiffres { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--trait);
+  border-radius: 12px; background: var(--verre); }
 .chiffres div { padding: 14px 20px; border-left: 1px solid var(--ligne); } .chiffres div:first-child { border-left: 0; }
 .chiffres strong { display: block; font: 400 2.2rem/1.1 Bahnschrift, 'Segoe UI', system-ui, sans-serif; }
-.chiffres span { color: var(--doux); font-size: .9rem; }
+.chiffres span { display: block; color: var(--doux); font-size: .9rem; line-height: 1.3; }
 .chiffres .urgent strong { color: var(--ambre); } .chiffres .bon strong { color: var(--vert); }
 
 @media (max-width: 800px) {
   .parcours, .chiffres { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .parcours li, .parcours li:first-child { clip-path: none; padding: 12px !important; }
+  .parcours li, .parcours li:first-child { --forme: none; border-radius: 10px; padding: 12px !important; }
+  .parcours li::before { border-radius: 9px; }
   .chiffres div:nth-child(odd) { border-left: 0; }
 }
-@media (prefers-reduced-motion: reduce) { .carte.actif .lien { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .carte.actif .lien, .carte.actif .halo { animation: none; } }
 [data-testid="stHeaderActionElements"] { display: none; }
+.st-key-cause [data-testid="stExpander"] { margin-top: .5rem; }
+
+/* Grand écran : la liste des incidents descend jusqu'en bas */
+@media (min-width: 1000px) {
+  .marque { padding-left: 30px; }   /* laisse la place au bouton des réglages */
+  .carte { max-height: max(230px, calc(100vh - 370px)); }
+  [data-testid="stLayoutWrapper"]:has(> .st-key-file) { --h: max(170px, calc(100vh - 740px)); height: var(--h) !important; flex: 0 0 var(--h) !important; }
+}
+/* Écran d'ordinateur portable : tout est resserré pour tenir sans défiler */
+@media (min-width: 1000px) and (max-height: 900px) {
+  h1 { font-size: 1.7rem !important; } h3 { font-size: 1.35rem !important; } h4 { font-size: 1.15rem !important; }
+  h5 { font-size: 1.02rem !important; }
+  .marque { gap: 14px; padding-bottom: 2px; } .marque svg { width: 46px; } .marque p { margin: 0 !important; }
+  .st-key-bandeau [data-testid="stAlertContainer"] { padding: .5rem .9rem; }
+  .parcours li { padding: 7px 26px !important; } .parcours strong { font-size: 1rem; }
+  .parcours b { width: 28px; height: 28px; } .parcours span { font-size: .78rem; line-height: 1.25; }
+  .consigne { margin: 6px 0 2px !important; font-size: 1.02rem; }
+  .block-container [data-testid="stVerticalBlock"] { gap: .4rem; }
+  .st-key-signaler, .st-key-incidents, .st-key-carte, .st-key-cause, [class*="st-key-decision-"] { padding: .7rem .8rem !important; }
+  .st-key-signaler textarea { min-height: 52px !important; height: 52px !important; }
+  .st-key-signaler [data-testid="stButtonGroup"] button { font-size: .8rem; padding: .1rem .55rem; min-height: 28px; }
+  .st-key-signaler [data-testid="stButtonGroup"] button p { font-size: .8rem; }
+  .st-key-file button { min-height: 32px; padding: .15rem .6rem; }
+  [data-testid="stLayoutWrapper"]:has(> .st-key-file) { --h: max(130px, calc(100vh - 590px)); }
+  .chiffres div { padding: 8px 12px; } .chiffres strong { font-size: 1.5rem; } .chiffres span { font-size: .8rem; }
+}

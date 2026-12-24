@@ -478,6 +478,11 @@ def etat_carte(inc: dict | None) -> dict[str, str]:
             for hote, voyants in etat_voyants(inc).items()}
 
 
+# Signe dessiné dans le voyant : l'état se lit aussi sans les couleurs
+_SIGNES = {"ok": "m-4 0 3 3 5-6", "repare": "m-4 0 3 3 5-6", "panne": "m-3-3 6 6m0-6-6 6",
+           "lent": "m0-5v6m0 3v1", "inconnu": "m-3 0h6"}
+
+
 def svg_carte(inc: dict | None) -> str:
     e, v = etat_carte(inc), etat_voyants(inc)
     web, dns = e["target-web"], e["target-dns"]
@@ -492,20 +497,25 @@ def svg_carte(inc: dict | None) -> str:
 
     def noeud(y: int, nom: str, hote: str) -> str:
         lignes = "".join(
-            f'<g class="voyant {etat}"><circle cx="212" cy="{y + 58 + 28 * i}" r="8"/>'
+            f'<g class="voyant {etat}"><circle cx="212" cy="{y + 58 + 28 * i}" r="9"/>'
+            f'<path transform="translate(212 {y + 58 + 28 * i})" d="{_SIGNES[etat]}"/>'
             f'<text class="detail" x="230" y="{y + 64 + 28 * i}">{VOYANTS[hote][cle]}</text>'
             f'<text class="mesure" x="344" y="{y + 64 + 28 * i}">{html.escape(texte)}</text></g>'
             for i, (cle, (etat, texte)) in enumerate(v[hote].items()))
-        return (f'<g class="noeud {e[hote]}"><rect x="190" y="{y}" width="326" height="132" rx="6"/>'
+        return (f'<g class="noeud {e[hote]}"><rect x="190" y="{y}" width="326" height="132" rx="10"/>'
                 f'<text class="nom" x="204" y="{y + 32}">{nom}</text></g>{lignes}')
 
     return (f'<svg class="carte{actif}" viewBox="0 0 520 292" role="img" aria-label="{titre}">'
-            f'<path class="lien {dns}" d="M122 146 H140 L160 70 H190"/>'
-            f'<path class="lien {web}" d="M122 146 H140 L160 222 H190"/>'
-            '<g class="agent" transform="translate(0 46)"><path d="M64 36 L122 58 V104 C122 136 96 156 64 168 '
-            'C32 156 6 136 6 104 V58 Z"/><text x="64" y="97">Agent</text>'
-            '<text class="detail" x="64" y="120">SHIELD</text></g>'
-            f'{noeud(4, "Serveur DNS", "target-dns")}{noeud(156, "Site web", "target-web")}</svg>')
+            '<path class="circuit" d="M64 88V52M46 98V66l-12-12M82 98V66l12-12M64 204v36M46 194v32l-12 12'
+            'M82 194v32l12 12"/>'
+            f'<path class="lien {dns}" d="M116 132H140Q150 132 150 122V80Q150 70 160 70H190"/>'
+            f'<path class="lien {web}" d="M116 160H140Q150 160 150 170V212Q150 222 160 222H190"/>'
+            '<g class="agent"><path class="halo" d="M64 80 123 114V178L64 212 5 178V114Z"/>'
+            '<path d="M64 90 114 119V173L64 202 14 173V119Z"/><text x="64" y="144">Agent</text>'
+            '<text class="detail" x="64" y="166">SHIELD</text></g>'
+            f'{noeud(4, "Serveur DNS", "target-dns")}{noeud(156, "Site web", "target-web")}'
+            f'<g class="borne {dns}"><circle cx="116" cy="132" r="5"/><circle cx="190" cy="70" r="5"/></g>'
+            f'<g class="borne {web}"><circle cx="116" cy="160" r="5"/><circle cx="190" cy="222" r="5"/></g></svg>')
 
 
 def html_chiffres(incidents: list[dict]) -> str:
@@ -514,6 +524,6 @@ def html_chiffres(incidents: list[dict]) -> str:
     cases = [(s["total"], "incidents reçus", ""),
              (s["a_valider"], "à valider par vous", "urgent" if s["a_valider"] else ""),
              (s["resolus"], "pannes résolues", "bon"),
-             (duree, "pour un diagnostic, en moyenne", "")]
+             (duree, "par diagnostic, en moyenne", "")]
     return '<div class="chiffres">' + "".join(
         f'<div class="{c}"><strong>{v}</strong><span>{t}</span></div>' for v, t, c in cases) + "</div>"
