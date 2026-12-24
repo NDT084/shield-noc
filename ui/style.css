@@ -45,6 +45,13 @@ h4 span[role="img"] { color: var(--cyan); }
 .carte .agent text { text-anchor: middle; font-size: 22px; } .carte .agent .detail { font-size: 17px; }
 .carte .agent path { fill: #0b3140; stroke: var(--cyan); stroke-width: 2.5; }
 .carte .noeud rect { fill: #0D1B33; stroke: #4B6387; stroke-width: 2; } .carte .noeud circle { fill: #4B6387; }
+/* Voyants : la couleur suit l'état, et le texte le redit */
+.carte .voyant circle { fill: none; stroke: #7C93B5; stroke-width: 2; }
+.carte .mesure { font-size: 18px; font-weight: 600; fill: #7C93B5; }
+.carte .voyant.ok circle { stroke: var(--cyan); } .carte .voyant.ok .mesure { fill: #E6F1FF; }
+.carte .voyant.lent circle { stroke: var(--ambre); } .carte .voyant.lent .mesure { fill: var(--ambre); }
+.carte .voyant.panne circle { stroke: var(--rouge); } .carte .voyant.panne .mesure { fill: var(--rouge); }
+.carte .voyant.repare circle { stroke: var(--vert); } .carte .voyant.repare .mesure { fill: var(--vert); }
 .carte .lien { fill: none; stroke: #4B6387; stroke-width: 2.5; }
 .carte .ok rect, .carte .lien.ok { stroke: var(--cyan); } .carte .ok circle { fill: var(--cyan); }
 .carte .lent rect, .carte .lien.lent { stroke: var(--ambre); } .carte .lent circle { fill: var(--ambre); }

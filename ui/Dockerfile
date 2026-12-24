@@ -7,7 +7,7 @@ WORKDIR /app
 COPY requirements.txt requirements-dev.txt ./
 RUN pip install --no-cache-dir -r requirements-dev.txt
 COPY .streamlit ./.streamlit
-COPY shield_ui.py rapport_pdf.py app.py style.css logo.svg pytest.ini ./
+COPY shield_ui.py phrases.py rapport_pdf.py app.py style.css logo.svg pytest.ini ./
 COPY tests ./tests
 USER console
 EXPOSE 8501

@@ -360,18 +360,35 @@ def html_parcours(inc: dict | None) -> str:
 # Carte du labo : ce que l'enquête a prouvé sur chaque machine
 # --------------------------------------------------------------------------
 HOTES = {"172.20.0.10": "target-web", "172.20.0.53": "target-dns"}
+SITE, IP_SITE = "web.lab.local", "172.20.0.10"
+LENTEUR_MS = 100   # même seuil que l'agent
 ETATS_CARTE = {"inconnu": "pas encore testé", "ok": "répond", "lent": "dégradé",
                "panne": "en panne", "repare": "réparé"}
-_GRAVITE = {"inconnu": 0, "ok": 1, "lent": 2, "panne": 3}
+_GRAVITE = {"inconnu": 0, "ok": 1, "repare": 2, "lent": 3, "panne": 4}
+
+# Un voyant par type de panne. En ajouter un ici suffit pour qu'il apparaisse sur la carte.
+VOYANTS: dict[str, dict[str, str]] = {
+    "target-dns": {"machine": "Machine", "service": "Service DNS", "liaison": "Liaison"},
+    "target-web": {"machine": "Machine", "service": "Port 80", "liaison": "Liaison"},
+}
+VOYANT_REPARE = {"redemarrer_conteneur": "machine", "redemarrer_dnsmasq": "service",
+                 "supprimer_regle_filtrage": "service", "supprimer_netem": "liaison"}
+_PORT_UTILE = {"target-web": 80, "target-dns": 53}
+_DUREE_DIG = re.compile(r"Query time: (\d+) msec")
 
 
-def etat_carte(inc: dict | None) -> dict[str, str]:
-    """État de target-web et target-dns, déduit des seuls résultats d'outils de l'incident."""
-    etats = {"target-web": "inconnu", "target-dns": "inconnu"}
+def verification_complete(inc: dict | None) -> bool:
+    """Après une réparation, l'agent re-teste les deux machines, le DNS et le port 80."""
+    return any(e.get("type") == "verification" for e in (inc or {}).get("etapes") or [])
 
-    def noter(hote: str | None, etat: str) -> None:
-        if hote in etats and _GRAVITE[etat] > _GRAVITE[etats[hote]]:
-            etats[hote] = etat
+
+def etat_voyants(inc: dict | None) -> dict[str, dict[str, tuple[str, str]]]:
+    """(état, texte) de chaque voyant, déduit des seuls résultats d'outils de l'incident."""
+    v = {h: {nom: ("inconnu", "à tester") for nom in noms} for h, noms in VOYANTS.items()}
+
+    def noter(hote: str | None, nom: str, etat: str, texte: str) -> None:
+        if hote in v and _GRAVITE[etat] > _GRAVITE[v[hote][nom][0]]:
+            v[hote][nom] = (etat, texte)
 
     for a in (inc or {}).get("appels_outils") or []:
         res = lire_json(a.get("sortie"))
@@ -379,44 +396,116 @@ def etat_carte(inc: dict | None) -> dict[str, str]:
             continue
         hote = HOTES.get(res.get("ip") or "", res.get("cible"))
         if a.get("outil") == "ping":
-            noter(hote, {"joignable": "ok", "degrade": "lent",
-                         "injoignable": "panne"}.get(res.get("verdict") or "", "inconnu"))
+            verdict = res.get("verdict")
+            if verdict == "injoignable":
+                noter(hote, "machine", "panne", "ne répond pas")
+            elif verdict in ("joignable", "degrade"):
+                noter(hote, "machine", "ok", "répond")
+                if verdict == "joignable":
+                    noter(hote, "liaison", "ok", "normale")
+                else:
+                    rtt, perte = res.get("rtt_moyen_ms") or 0, res.get("perte_pct") or 0
+                    mesures = [f"{round(rtt)} ms"] if rtt > LENTEUR_MS else []
+                    mesures += [f"perte {round(perte)} %"] if perte else []
+                    noter(hote, "liaison", "lent", ", ".join(mesures) or "ralentie")
         elif a.get("outil") == "scan_ports":
-            utiles = [p.get("etat") for p in res.get("ports") or []
-                      if (hote, p.get("port")) in {("target-web", 80), ("target-dns", 53)}]
-            for etat in utiles:
-                noter(hote, "ok" if etat == "ouvert" else "panne")
+            for p in res.get("ports") or []:
+                etat = p.get("etat")
+                if etat == "hote_injoignable":
+                    noter(hote, "machine", "panne", "ne répond pas")
+                elif p.get("port") != _PORT_UTILE.get(hote or ""):
+                    continue   # un port sans intérêt fermé n'est pas une panne
+                elif etat == "ouvert":
+                    noter(hote, "service", "ok", "ouvert" if hote == "target-web" else "répond")
+                    if (p.get("duree_ms") or 0) > LENTEUR_MS:
+                        noter(hote, "liaison", "lent", "ralentie")
+                else:
+                    noter(hote, "service", "panne", "bloqué" if etat == "filtre" else
+                          "fermé" if hote == "target-web" else "arrêté")
         elif a.get("outil") == "dns_lookup":
-            noter("target-dns", "ok" if res.get("verdict") == "ok" else "panne")
+            adresses = [r.get("valeur") for r in res.get("reponses") or [] if isinstance(r, dict)]
+            duree = _DUREE_DIG.search(res.get("sortie_brute") or "")
+            if duree and int(duree[1]) > LENTEUR_MS:
+                noter("target-dns", "liaison", "lent", "ralentie")
+            if res.get("verdict") == "ok":
+                if res.get("domaine") == SITE and adresses and IP_SITE not in adresses:
+                    noter("target-dns", "service", "panne", "mauvaise adresse")
+                else:
+                    noter("target-dns", "service", "ok", "répond")
+            elif not res.get("statut"):
+                noter("target-dns", "service", "panne",
+                      "arrêté" if "refus" in (res.get("erreur") or "") else "ne répond pas")
+            elif res.get("domaine") != SITE or \
+                    '"type": "' in (a.get("arguments") or "").replace('"type": "A"', ""):
+                noter("target-dns", "service", "ok", "répond")   # il répond, le nom n'existe pas
+            else:
+                noter("target-dns", "service", "panne", "nom inconnu")
+
+    for voyants in v.values():
+        if voyants["machine"][0] == "panne":   # la machine est la cause, le reste n'est pas mesurable
+            voyants["service"] = voyants["liaison"] = ("inconnu", "non testable")
+
+    if verification_complete(inc):   # tout a été re-testé : ce qui n'est pas cité plus bas est bon
+        bons = {"machine": "répond", "service": "répond", "liaison": "normale"}
+        for hote, voyants in v.items():
+            for nom in voyants:
+                voyants[nom] = ("ok", "ouvert" if (hote, nom) == ("target-web", "service") else bons[nom])
     for c in (inc or {}).get("corrections") or []:
-        if c.get("statut") == "resolue" and c.get("cible") in etats:
-            etats[c["cible"]] = "repare"
+        nom = VOYANT_REPARE.get(c.get("action") or "")
+        if c.get("statut") == "resolue" and c.get("cible") in v and nom:
+            v[c["cible"]][nom] = ("repare", "réparée" if nom != "service" else "réparé")
     for reste in (inc or {}).get("pannes_restantes") or []:
-        for hote in etats:
-            if hote in reste:
-                etats[hote] = "panne"
-    return etats
+        for hote in v:
+            if hote not in reste:
+                continue
+            if "lent" in reste:
+                v[hote]["liaison"] = ("panne", "ralentie")
+            elif "service DNS" in reste:
+                v[hote]["service"] = ("panne", "ne répond pas")
+            elif "adresse" in reste:
+                v[hote]["service"] = ("panne", "mauvaise adresse")
+            elif "port" in reste:
+                v[hote]["service"] = ("panne", "bloqué" if "filtré" in reste else "fermé")
+            else:
+                v[hote] = {"machine": ("panne", "ne répond pas"), "service": ("inconnu", "non testable"),
+                           "liaison": ("inconnu", "non testable")}
+    return v
+
+
+def etat_carte(inc: dict | None) -> dict[str, str]:
+    """État de target-web et target-dns : celui de leur voyant le plus grave."""
+    return {hote: max((etat for etat, _ in voyants.values()), key=_GRAVITE.__getitem__)
+            for hote, voyants in etat_voyants(inc).items()}
 
 
 def svg_carte(inc: dict | None) -> str:
-    e = etat_carte(inc)
+    e, v = etat_carte(inc), etat_voyants(inc)
     web, dns = e["target-web"], e["target-dns"]
     actif = " actif" if (inc or {}).get("statut") == "en_cours" else ""
-    titre = f"Agent relié au serveur DNS ({ETATS_CARTE[dns]}) et au site web ({ETATS_CARTE[web]})"
 
-    def noeud(y: int, nom: str, detail: str, etat: str) -> str:
-        return (f'<g class="noeud {etat}"><rect x="190" y="{y}" width="326" height="80" rx="6"/>'
-                f'<circle cx="216" cy="{y + 40}" r="9"/>'
-                f'<text class="nom" x="240" y="{y + 34}">{nom}</text>'
-                f'<text class="detail" x="240" y="{y + 60}">{detail} · {ETATS_CARTE[etat]}</text></g>')
+    def decrire(hote: str) -> str:
+        return ETATS_CARTE[e[hote]] + " : " + ", ".join(
+            f"{VOYANTS[hote][nom]} {texte}" for nom, (_, texte) in v[hote].items())
 
-    return (f'<svg class="carte{actif}" viewBox="0 0 520 200" role="img" aria-label="{titre}">'
-            f'<path class="lien {dns}" d="M122 100 H140 L160 50 H190"/>'
-            f'<path class="lien {web}" d="M122 100 H140 L160 150 H190"/>'
-            '<g class="agent"><path d="M64 36 L122 58 V104 C122 136 96 156 64 168 '
+    titre = html.escape(f"Agent relié au serveur DNS ({decrire('target-dns')}) "
+                        f"et au site web ({decrire('target-web')})")
+
+    def noeud(y: int, nom: str, hote: str) -> str:
+        lignes = "".join(
+            f'<g class="voyant {etat}"><circle cx="212" cy="{y + 58 + 28 * i}" r="8"/>'
+            f'<text class="detail" x="230" y="{y + 64 + 28 * i}">{VOYANTS[hote][cle]}</text>'
+            f'<text class="mesure" x="344" y="{y + 64 + 28 * i}">{html.escape(texte)}</text></g>'
+            for i, (cle, (etat, texte)) in enumerate(v[hote].items()))
+        return (f'<g class="noeud {e[hote]}"><rect x="190" y="{y}" width="326" height="132" rx="6"/>'
+                f'<text class="nom" x="204" y="{y + 32}">{nom}</text></g>{lignes}')
+
+    return (f'<svg class="carte{actif}" viewBox="0 0 520 292" role="img" aria-label="{titre}">'
+            f'<path class="lien {dns}" d="M122 146 H140 L160 70 H190"/>'
+            f'<path class="lien {web}" d="M122 146 H140 L160 222 H190"/>'
+            '<g class="agent" transform="translate(0 46)"><path d="M64 36 L122 58 V104 C122 136 96 156 64 168 '
             'C32 156 6 136 6 104 V58 Z"/><text x="64" y="97">Agent</text>'
             '<text class="detail" x="64" y="120">SHIELD</text></g>'
-            f'{noeud(10, "Serveur DNS", "port 53", dns)}{noeud(110, "Site web", "port 80", web)}</svg>')
+            f'{noeud(4, "Serveur DNS", "target-dns")}{noeud(156, "Site web", "target-web")}</svg>')
 
 
 def html_chiffres(incidents: list[dict]) -> str:

@@ -30,7 +30,8 @@ def test_contenu_complet():
                     "Les utilisateurs n'arrivent plus à ouvrir web.lab.local",
                     "le service dnsmasq ne répond plus sur target-dns", "Hypothèses éliminées",
                     "Redémarrer le service DNS (dnsmasq) sur target-dns",
-                    "Validée par Daniel, le 19/12/2026 à 10:05:00 UTC", "résolution OK : 172.20.0.10",
+                    "Validée par Daniel, le 19/12/2026 à 10:05:00 UTC", "Il mène à l'adresse 172.20.0.10.",
+                    "a donné son accord, et la réparation a été faite", "Les mots à connaître",
                     "dns_lookup", "Page 1 / "):
         assert attendu in texte, attendu
 
@@ -80,7 +81,7 @@ def test_tableaux_sur_fond_blanc():
     vert = " ".join(f"{v / 255:.2f}" for v in COULEURS["green"])
     couleurs = re.findall(r"([\d.]+ [\d.]+ [\d.]+) rg", dessin)
     arrondies = [" ".join(f"{float(v):.2f}" for v in c.split()) for c in couleurs]
-    assert arrondies.count(vert) == 1
+    assert arrondies.count(vert) == 2   # le statut en haut, puis le mot « Bon » du seul test réussi
 
 
 def test_mise_en_forme_et_caracteres_inconnus():
@@ -91,7 +92,7 @@ def test_mise_en_forme_et_caracteres_inconnus():
     _, texte = _lire(inc)
     assert "<b>web</b>" in texte and "→ œuvre" in texte
     assert "🚨" not in texte and "**" not in texte and "`" not in texte
-    assert "ping target-dns : 4/4 → joignable" in texte
+    assert "ping target-dns : 4/4 : joignable" in texte   # plus de flèche dans le diagnostic
 
 
 def test_long_rapport_sur_plusieurs_pages():
@@ -107,4 +108,20 @@ def test_panne_restante_dans_le_pdf():
     inc = incident_dns("partiel", "resolue")
     inc["pannes_restantes"] = ["le port 80 de target-web est filtré"]
     _, texte = _lire(inc)
-    assert "Réparé en partie" in texte and "le port 80 de target-web est filtré" in texte
+    assert "Réparé en partie" in texte and "l'entrée du site (port 80) est bloquée" in texte
+
+
+def test_premiere_page_sans_jargon():
+    """Tout le monde doit comprendre la première page : ni flèche, ni nom d'outil ou de conteneur."""
+    inc = incident_dns("resolu", "resolue")
+    inc["diagnostic"] = ("CAUSE PROBABLE : dnsmasq arrêté\n"
+                         "PREUVES : ping target-dns → perte 0 % ; dns_lookup → échec")
+    inc["corrections"][0]["decide_par"] = "Daniel"
+    lecteur, texte = _lire(inc)
+    page = " ".join(lecteur.pages[0].extract_text().split())
+    for jargon in ("→", "ping", "dns_lookup", "scan_ports", "target-", "dnsmasq", "conteneur"):
+        assert jargon not in page, jargon
+    for attendu in ("Le service DNS était arrêté", "Daniel a donné son accord", "Panne réparée",
+                    "4 messages envoyés, 4 réponses reçues", "moins d'une milliseconde", "Problème"):
+        assert attendu in page, attendu
+    assert "→" not in texte

@@ -1,5 +1,6 @@
 """Rapport d'incident en PDF, fabriqué dans la console à partir de l'incident lu sur l'API.
 
+Deux niveaux de lecture : l'incident raconté simplement (phrases.py), puis les détails techniques.
 Bibliothèque fpdf2 (libre, sans service extérieur) et police DejaVu (accents, flèches).
 Ce module ne dépend pas de Streamlit : il est testé seul (tests/test_rapport_pdf.py).
 """
@@ -11,6 +12,7 @@ import re
 from fpdf import FPDF
 from fpdf.fonts import FontFace, TTFFont
 
+import phrases
 import shield_ui as ui
 
 DOSSIER = os.path.dirname(os.path.abspath(__file__))
@@ -39,12 +41,17 @@ def _arguments(appel: dict) -> str:
     return ui.arguments_lisibles(args) or "-"
 
 
+AVIS = {"bon": ("Bon", COULEURS["green"]), "lent": ("Lent", COULEURS["orange"]),
+        "probleme": ("Problème", COULEURS["red"]), "info": ("Pour info", DOUX)}
+
+
 def _retest(texte: str) -> str:
     """Une phrase pour le re-test, dont la sortie est celle d'un outil de diagnostic."""
     res = ui.lire_json(texte)
     for cle, outil in (("domaine", "dns_lookup"), ("emis", "ping"), ("ports", "scan_ports")):
         if cle in res:
-            return ui.resume_appel({"outil": outil, "succes": 1, "sortie": texte})
+            return " ".join(f"{question} {reponse}" for question, reponse, _ in phrases.verifications(
+                [{"outil": outil, "succes": 1, "sortie": texte}]))
     return ui.apercu(texte, 300)
 
 
@@ -138,6 +145,23 @@ class _Document(FPDF):
                 r.cell(nom, style=FontFace(emphasis="BOLD", color=DOUX))
                 r.cell(self.propre(valeur) or "-")
 
+    def controles(self, lignes: list[tuple[str, str, str]]):
+        """Tableau des tests : question, réponse, avis en couleur et en toutes lettres."""
+        self.set_font("dejavu", "", 9)
+        self.set_text_color(*TEXTE)
+        self.set_draw_color(*LIGNE)
+        self.set_fill_color(255, 255, 255)
+        entete = FontFace(emphasis="BOLD", color=TEXTE, fill_color=FOND)
+        with self.table(col_widths=(39, 46, 15), headings_style=entete, line_height=5.2,
+                        borders_layout="HORIZONTAL_LINES", text_align="LEFT", padding=1) as t:
+            t.row(["Question", "Réponse", "Avis"])
+            for question, reponse, avis in lignes:
+                mot, couleur = AVIS[avis]
+                r = t.row()
+                r.cell(self.propre(question))
+                r.cell(self.propre(reponse))
+                r.cell(mot, style=FontFace(emphasis="BOLD", color=couleur))
+
 
 def rapport_pdf(inc: dict) -> bytes:
     """Le PDF complet d'un incident (format de GET /incidents/{id})."""
@@ -163,16 +187,35 @@ def rapport_pdf(inc: dict) -> bytes:
     pdf.cell(largeur, 8, statut, fill=True, align="C")
     pdf.set_xy(18, 40)
 
+    pdf.fiche([("Reçu le", _date(inc.get("cree_le")))]
+              + ([("Durée de l'enquête", f"{max(1, round(inc['duree_s']))} secondes")]
+                 if inc.get("duree_s") is not None else []))
+
+    # Première partie : pour tout le monde
+    pdf.titre("En bref")
+    pdf.fiche(phrases.en_bref(inc))
+
+    pdf.titre("Ce que SHIELD a vérifié")
+    controles = phrases.verifications(inc.get("appels_outils") or [])
+    if controles:
+        pdf.controles(controles)
+    else:
+        pdf.texte("Aucun test réalisé.")
+
+    pdf.titre("Les mots à connaître")
+    pdf.fiche(phrases.LEXIQUE)
+
+    # Deuxième partie : pour le technicien
+    pdf.add_page()
+    pdf.titre("Détails techniques (pour le technicien)")
     modele = inc.get("modele") or "?"
     moteur = inc.get("mode_llm") or "?"
     pdf.fiche([
-        ("Reçu le", _date(inc.get("cree_le"))),
-        ("Alerte", inc.get("alerte") or ""),
-        ("Diagnostic", f"{ui._nombre(inc.get('duree_s'))} s, {inc.get('nb_appels') or 0} appel(s) d'outils"),
+        ("Enquête", f"{ui._nombre(inc.get('duree_s'))} s, {inc.get('nb_appels') or 0} appel(s) d'outils"),
         ("Moteur", moteur if moteur == modele else f"{moteur} ({modele})"),
     ])
 
-    pdf.titre("Diagnostic")
+    pdf.titre("Diagnostic de l'IA")
     rubriques = ui.analyser_diagnostic(inc.get("diagnostic"))
     if not rubriques:
         erreur = next((e["contenu"] for e in reversed(inc.get("etapes") or [])
@@ -182,7 +225,7 @@ def rapport_pdf(inc: dict) -> bytes:
     for cle, nom in RUBRIQUES:
         if rubriques.get(cle):
             pdf.sous_titre(nom)
-            pdf.texte(rubriques[cle])
+            pdf.texte(phrases.sans_fleches(rubriques[cle]))
             pdf.ln(1.5)
 
     pdf.titre("Corrections et décision humaine")
@@ -193,7 +236,7 @@ def rapport_pdf(inc: dict) -> bytes:
         port = f", port {c['port']}" if c.get("port") else ""
         pdf.sous_titre(f"{ui.libelle_action(c['action'])} sur {c['cible']}{port}")
         lignes = [("Statut", ui.libelle_correction(c.get("statut"))[0]),
-                  ("Justification", (c.get("justification") or "").replace("`", ""))]
+                  ("Justification", phrases.sans_fleches(c.get("justification") or "").replace("`", ""))]
         if c.get("decide_par"):
             verbe = "Refusée" if c.get("statut") == "refusee" else "Validée"
             motif = f" Motif : {c['motif']}" if c.get("motif") else ""

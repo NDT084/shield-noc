@@ -179,3 +179,54 @@ def test_panne_restante():
     assert p["etats"][-1] == "erreur" and "il en reste une autre (target-dns est lent" in p["consigne"]
     assert ui.etat_carte(inc)["target-dns"] == "panne"   # et plus « réparé »
     assert ui.libelle_incident("partiel")[0] == "Réparé en partie"
+
+
+def _voyants(hote, *appels, **inc):
+    v = ui.etat_voyants({"appels_outils": list(appels), **inc})[hote]
+    return {nom: v[nom] for nom in ("machine", "service", "liaison")}
+
+
+def test_un_voyant_par_type_de_panne():
+    web, dns = {"ip": "172.20.0.10"}, {"ip": "172.20.0.53"}
+    bon = _appel("ping", **web, verdict="joignable")
+    assert ui.etat_voyants(None)["target-web"]["machine"] == ("inconnu", "à tester")
+    # Machine arrêtée : le reste n'est pas mesurable, donc pas affiché en panne
+    v = _voyants("target-dns", _appel("ping", **dns, verdict="injoignable"),
+                 _appel("dns_lookup", domaine="web.lab.local", statut=None, verdict="echec",
+                        erreur="aucune réponse du serveur DNS (délai dépassé)"))
+    assert v == {"machine": ("panne", "ne répond pas"), "service": ("inconnu", "non testable"),
+                 "liaison": ("inconnu", "non testable")}
+    # Service DNS arrêté, machine vivante
+    v = _voyants("target-dns", _appel("ping", **dns, verdict="joignable"),
+                 _appel("dns_lookup", domaine="web.lab.local", statut=None, verdict="echec",
+                        erreur="serveur DNS joint mais port 53 refusé (service DNS arrêté ?)"))
+    assert v["machine"] == ("ok", "répond") and v["service"] == ("panne", "arrêté")
+    # Port bloqué, puis lenteur : les deux voyants s'allument (panne double)
+    v = _voyants("target-web", bon, _appel("scan_ports", **web, ports=[{"port": 80, "etat": "filtre"}]),
+                 _appel("ping", **web, verdict="degrade", rtt_moyen_ms=301.4, perte_pct=20.0))
+    assert v == {"machine": ("ok", "répond"), "service": ("panne", "bloqué"),
+                 "liaison": ("lent", "301 ms, perte 20 %")}
+
+
+def test_un_nom_inconnu_ailleurs_nest_pas_une_panne_dns():
+    v = _voyants("target-dns", _appel("dns_lookup", domaine="autre.lab.local", statut="NXDOMAIN",
+                                      verdict="echec"))
+    assert v["service"] == ("ok", "répond")
+    v = _voyants("target-dns", _appel("dns_lookup", domaine="web.lab.local", statut="NXDOMAIN",
+                                      verdict="echec"))
+    assert v["service"] == ("panne", "nom inconnu")
+
+
+def test_voyants_apres_reparation():
+    inc = incident_dns("resolu", "resolue")
+    v = ui.etat_voyants(inc)
+    assert v["target-dns"]["service"] == ("repare", "réparé")
+    assert v["target-dns"]["machine"] == ("inconnu", "à tester")   # jamais testée : la carte le dit
+    inc["etapes"].append({"type": "verification", "contenu": "Vérification complète : ..."})
+    v = ui.etat_voyants(inc)
+    assert v["target-dns"] == {"machine": ("ok", "répond"), "service": ("repare", "réparé"),
+                               "liaison": ("ok", "normale")}
+    # Vérification complète, mais il reste une panne ailleurs
+    inc["pannes_restantes"] = ["le port 80 de target-web est filtré"]
+    assert ui.etat_voyants(inc)["target-web"]["service"] == ("panne", "bloqué")
+    assert ui.svg_carte(inc).count('class="voyant') == 6
