@@ -20,6 +20,7 @@ from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from .bilan import SITE, panne_prouvee
 from .config import LAB_HOSTS, LOG_SOURCES, Settings, get_settings
 from .runner import executer, tronquer
 
@@ -298,6 +299,49 @@ def _machine_injoignable(cible: str, ctx: ContexteOutil) -> bool:
     return False
 
 
+def _tests_de_controle(a: ProposerCorrectionArgs) -> list[tuple[str, dict]]:
+    """Tests qui montreraient la panne visée par cette correction."""
+    ping = ("ping", {"host": a.cible, "count": 4})
+    dns = ("dns_lookup", {"domaine": SITE})
+    if a.action == "supprimer_netem":
+        return [ping, ping]   # des pertes peuvent passer entre les paquets d'un seul ping
+    if a.action == "redemarrer_dnsmasq":
+        return [dns]
+    if a.action == "supprimer_regle_filtrage":
+        return [("scan_ports", {"host": a.cible, "ports": [a.port]})]
+    if a.cible == "target-dns":
+        return [ping, dns]
+    return [ping, ("scan_ports", {"host": a.cible, "ports": [80]})]
+
+
+def _exiger_une_preuve(a: ProposerCorrectionArgs, ctx: ContexteOutil) -> None:
+    """Refuse une correction qu'aucun test ne justifie : l'alerte seule n'est pas une preuve.
+
+    Si l'enquête ne montre rien, SHIELD refait lui-même le test. Un test impossible laisse
+    passer la proposition : l'humain garde la décision.
+    """
+    if ctx.db is None or ctx.incident_id is None:
+        return
+    if panne_prouvee(a.action, a.cible, a.port,
+                     ctx.db.detail_incident(ctx.incident_id)["appels_outils"]):
+        return
+    for nom, arguments in _tests_de_controle(a):
+        debut = time.monotonic()
+        ok, res = appeler_outil(nom, arguments, ctx)
+        if not ok:
+            return
+        ctx.db.ajouter_appel(ctx.incident_id, nom, arguments, ok, res,
+                             round((time.monotonic() - debut) * 1000))
+        if panne_prouvee(a.action, a.cible, a.port, [
+                {"outil": nom, "succes": ok, "sortie": json.dumps(res, ensure_ascii=False)}]):
+            return
+    raise ValueError(
+        f"correction refusée : aucun test ne montre la panne que {a.action} répare sur {a.cible}, "
+        "et SHIELD vient de le vérifier. L'alerte seule n'est pas une preuve. Si tous les tests "
+        "sont bons, conclus « CAUSE PROBABLE : aucune panne détectée » et « CORRECTION PROPOSÉE : "
+        "aucune ». Sinon, propose la correction de la panne que les tests montrent.")
+
+
 def outil_proposer_correction(a: ProposerCorrectionArgs, ctx: ContexteOutil) -> dict:
     if a.action == "redemarrer_dnsmasq" and a.cible != "target-dns":
         raise ValueError("redemarrer_dnsmasq ne s'applique qu'à target-dns")
@@ -308,6 +352,7 @@ def outil_proposer_correction(a: ProposerCorrectionArgs, ctx: ContexteOutil) -> 
             f"{a.cible} ne répond pas au ping (100 % de perte) : la machine est arrêtée, {a.action} "
             f"ne peut rien réparer. Rappelle proposer_correction avec action=redemarrer_conteneur "
             f"et cible={a.cible}, et corrige la cause.")
+    _exiger_une_preuve(a, ctx)
     correction_id = None
     if ctx.db is not None and ctx.incident_id is not None:
         correction_id = ctx.db.ajouter_correction(

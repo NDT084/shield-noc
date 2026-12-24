@@ -60,6 +60,44 @@ def tests_bons(appels: list[dict], alerte: str = "") -> bool:
     return dns and port_80 and pings >= (2 if RE_INTERMITTENT.search(alerte or "") else 1)
 
 
+def panne_prouvee(action: str, cible: str, port: int | None, appels: list[dict]) -> bool:
+    """Vrai si un test montre la panne que cette correction doit réparer."""
+    ip = LAB_HOSTS[cible]
+    for appel in appels:
+        outil = appel.get("outil")
+        try:
+            res = json.loads(appel.get("sortie") or "")
+        except (TypeError, ValueError):
+            continue
+        if not appel.get("succes") or not isinstance(res, dict):
+            continue
+        if outil == "ping" and res.get("ip") == ip:
+            verdict = res.get("verdict")
+            if (action == "supprimer_netem" and verdict == "degrade") or (
+                    action == "redemarrer_conteneur" and verdict != "joignable"):
+                return True
+        elif outil == "dns_lookup" and cible == "target-dns":
+            duree = RE_DUREE_DIG.search(res.get("sortie_brute") or "")
+            # Un autre nom, ou un autre type que A, peut échouer sans aucune panne
+            nom_du_site = (res.get("domaine") == SITE and
+                           '"type": "' not in (appel.get("arguments") or "").replace('"type": "A"', ""))
+            mauvaise = nom_du_site and IP_SITE not in [
+                r.get("valeur") for r in res.get("reponses") or []]
+            if res.get("statut") is None or mauvaise:
+                return True
+            if action == "supprimer_netem" and duree and int(duree.group(1)) > LENTEUR_MS:
+                return True
+        elif outil == "scan_ports" and res.get("ip") == ip:
+            for p in res.get("ports") or []:
+                if action == "supprimer_netem":
+                    if p.get("etat") == "ouvert" and (p.get("duree_ms") or 0) > LENTEUR_MS:
+                        return True
+                elif p.get("etat") != "ouvert" and (
+                        action == "redemarrer_conteneur" or p.get("port") == port):
+                    return True
+    return False
+
+
 def aucune_panne(inc: dict) -> bool:
     """L'incident est clos, le rapport dit « aucune panne » et les tests le prouvent."""
     texte = inc.get("diagnostic") or ""
@@ -68,8 +106,8 @@ def aucune_panne(inc: dict) -> bool:
             and tests_bons(inc.get("appels_outils") or [], inc.get("alerte") or ""))
 
 
-def conclusion_par_les_tests(appels: list[dict]) -> str:
-    """Rapport écrit par SHIELD quand l'IA n'a pas conclu alors que tous les tests sont bons."""
+def conclusion_par_les_tests(appels: list[dict], raison: str = "l'IA n'a pas conclu") -> str:
+    """Rapport écrit par SHIELD quand les tests sont tous bons mais que l'IA ne l'a pas dit."""
     faits = []
     for appel in appels:
         if appel.get("outil") not in ("ping", "dns_lookup", "scan_ports"):
@@ -85,7 +123,7 @@ def conclusion_par_les_tests(appels: list[dict]) -> str:
         if fait not in faits:
             faits.append(fait)
     return ("CAUSE PROBABLE : aucune panne détectée\n"
-            "PREUVES : conclusion tirée des tests par SHIELD, car l'IA n'a pas conclu ; "
+            f"PREUVES : conclusion tirée des tests par SHIELD, car {raison} ; "
             + " ; ".join(faits) + "\n"
             "HYPOTHÈSES ÉLIMINÉES : serveur web injoignable, DNS en panne, port 80 fermé ou filtré\n"
             "CORRECTION PROPOSÉE : aucune")

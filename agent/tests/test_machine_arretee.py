@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from shield import tools
 from shield.agent import diagnostiquer
 from shield.config import Settings
 from shield.tools import ContexteOutil, appeler_outil
@@ -53,7 +54,10 @@ def test_machine_arretee_seul_le_redemarrage_est_accepte(db, faux_labo, test, ac
                          {**PROPOSE, "action": "redemarrer_conteneur"}, ctx)[0]
 
 
-def test_le_garde_fou_ne_gene_pas_les_autres_cas(db, faux_labo):
+def test_le_garde_fou_ne_gene_pas_les_autres_cas(db, faux_labo, monkeypatch):
+    # Le port 53 est vraiment filtré : sans panne, la correction serait refusée faute de preuve
+    monkeypatch.setattr(tools, "_tester_port",
+                        lambda ip, port, timeout=2.0: {"port": port, "etat": "filtre", "duree_ms": 2000})
     filtre = {**PROPOSE, "action": "supprimer_regle_filtrage", "port": 53}
     assert appeler_outil("proposer_correction", filtre, incident(db))[0]     # rien de testé
     # L'autre machine est arrêtée : cela ne dit rien sur target-dns

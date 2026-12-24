@@ -79,6 +79,21 @@ def _tout_est_bon(db: Database, incident_id: int) -> bool:
     return not inc["corrections"] and tests_bons(inc["appels_outils"], inc["alerte"])
 
 
+def _completer_par_un_ping(ctx: ContexteOutil) -> None:
+    """Alerte de lenteur, tests bons, un seul ping : SHIELD fait le second sans appeler l'IA."""
+    inc = ctx.db.detail_incident(ctx.incident_id)
+    appels = inc["appels_outils"]
+    if inc["corrections"] or tests_bons(appels, inc["alerte"]) or not tests_bons(appels):
+        return
+    arguments = {"host": "target-web", "count": 4}
+    t0 = time.monotonic()
+    ok, res = appeler_outil("ping", arguments, ctx)
+    ctx.db.ajouter_appel(ctx.incident_id, "ping", arguments, ok, res,
+                         round((time.monotonic() - t0) * 1000))
+    ctx.db.ajouter_etape(ctx.incident_id, "appel_outil", json.dumps(
+        {"outil": "ping", "arguments": arguments, "succes": ok}, ensure_ascii=False))
+
+
 def creer_client(settings: Settings) -> Any:
     if settings.mode_effectif == "groq":
         from .groq_client import ClientGroq
@@ -180,7 +195,13 @@ def diagnostiquer(incident_id: int, db: Database, settings: Settings | None = No
                                 incident_id, relances, RELANCES_MAX)
                     _relancer(messages)
                     continue
-                if not correction_redemandee and correction_oubliee(
+                sans_preuve = (_tout_est_bon(db, incident_id)
+                               and correction_oubliee(diagnostic, []))
+                if sans_preuve:   # l'IA annonce une réparation que tous les tests contredisent
+                    diagnostic = conclusion_par_les_tests(
+                        db.detail_incident(incident_id)["appels_outils"],
+                        "l'IA annonçait une correction sans preuve")
+                elif not correction_redemandee and correction_oubliee(
                         diagnostic, db.corrections(incident_id)):
                     correction_redemandee = True
                     log.warning("incident %s : correction écrite sans appel d'outil, relance",
@@ -218,9 +239,13 @@ def diagnostiquer(incident_id: int, db: Database, settings: Settings | None = No
                     "is_error": not ok,
                 })
             messages.append({"role": "user", "content": resultats})
-            if mode == "groq" and not conclusion_demandee and _tout_est_bon(db, incident_id):
-                conclusion_demandee = True
-                _relancer(messages, DEMANDE_CONCLUSION)
+            if mode == "groq" and not conclusion_demandee:
+                _completer_par_un_ping(ctx)
+                if _tout_est_bon(db, incident_id):
+                    conclusion_demandee = True
+                    _relancer(messages, DEMANDE_CONCLUSION)
+            elif conclusion_demandee and _tout_est_bon(db, incident_id):
+                break  # correction refusée faute de preuve : les tests concluent (voir plus bas)
             if nb_appels > settings.max_tool_calls + 2:
                 db.ajouter_etape(incident_id, "erreur", "Trop d'appels d'outils.")
                 break
