@@ -83,10 +83,12 @@ rafraîchit toutes les 2 secondes.
   cours est allumée, et une phrase dit quoi faire.
 - **À gauche :** « Signaler un problème » (4 symptômes prêts ou un message libre), puis la
   liste des incidents. La console suit le plus récent tant qu'on n'en choisit pas un autre.
-- **À droite :** l'incident affiché. La carte du labo montre ce que les tests ont prouvé sur
-  chaque machine, à côté de la cause et de ses preuves. La correction proposée suit, avec
+- **À droite :** l'incident affiché. La carte du labo a trois voyants par machine (machine,
+  service, liaison) et montre seulement ce que les tests ont prouvé, à côté de la cause et de ses
+  preuves. La correction proposée suit, avec
   **Valider et exécuter** et **Refuser**, puis les onglets Raisonnement et Rapport.
-  Le rapport se télécharge en PDF ou en Markdown.
+  Le rapport se télécharge en PDF ou en Markdown. La première page du PDF raconte l'incident sans
+  jargon ; les détails techniques suivent.
 - **En bas :** les chiffres clés. Les réglages (nom du validateur, rafraîchissement) sont dans
   le menu repliable à gauche.
 
@@ -317,13 +319,13 @@ docker compose exec ui pytest
 docker compose run --rm telegram pytest
 ```
 
-189 tests : validation des arguments, refus des cibles hors labo, analyse des sorties de
+201 tests : validation des arguments, refus d'une correction sans test qui montre la panne, refus des cibles hors labo, analyse des sorties de
 ping et dig, lecture des logs, boucle complète sur les 4 pannes avec le moteur simulé,
 API (alerte, validation, double validation refusée, refus, rapport), et fournisseur Groq
 sans réseau (choix du moteur, traduction des messages et des outils, attente sur 429,
 repli sur le modèle de secours,
 erreurs en français, boucle complète avec un faux Groq).
-Côté console, 38 tests : rapport PDF, étapes du parcours, carte du labo, lecture du diagnostic, chronologie des outils, messages d'erreur de
+Côté console, 63 tests : rapport PDF et son vocabulaire simple, étapes du parcours, carte du labo, lecture du diagnostic, chronologie des outils, messages d'erreur de
 l'API, et la page elle-même avec une fausse API (affichage, Valider, Envoyer l'alerte).
 Côté bot Telegram, 98 tests sans réseau, avec une fausse API et un faux Telegram : message
 d'incident, boutons, pas de doublon, valider, refuser, double clic, clic d'un autre chat
