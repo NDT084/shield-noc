@@ -74,7 +74,7 @@ reste sur http://localhost:8000/docs.
 ## Voir la panne dans un navigateur
 
 **http://localhost:8080** joue le rôle du PC d'un employé. La visite passe par le DNS du labo,
-puis par le site (l'intranet d'une école fictive). Quand une panne est injectée, recharger la
+puis par le site (le portail d'un campus fictif). Quand une panne est injectée, recharger la
 page avec F5 : elle ne s'ouvre plus, ou très lentement. Une fois la correction validée, la page
 d'erreur réessaie toute seule et le site revient.
 
