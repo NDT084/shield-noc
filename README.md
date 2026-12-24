@@ -31,8 +31,10 @@ shield-noc/
 ├── injector/              scripts inject / restore / lab-status + serveur de remise en état
 ├── targets/web            Nginx (target-web, 172.20.0.10)
 ├── targets/poste          poste de l'employé, http://localhost:8080
+├── targets/vitrine        accès du jury par Internet (facultatif), page du QR code
 ├── targets/dns            dnsmasq (target-dns, 172.20.0.53, zone lab.local)
 ├── scripts/e2e.sh         test de bout en bout des 4 pannes
+├── scripts/jury-*.cmd     ouvrir et couper l'accès du jury (Windows)
 ├── ui/                  SHIELD Console (Streamlit), http://localhost:8501
 ├── telegram-bot/        bot Telegram : incidents avec boutons Valider et Refuser
 ├── docs/captures/         captures de la console
@@ -49,6 +51,8 @@ shield-noc/
 | shield-agent | 172.20.0.100 | API sur http://localhost:8000 | aucune capacité Linux, utilisateur non root, pas de socket Docker |
 | shield-console | 172.20.0.150 | console sur http://localhost:8501 | aucune capacité Linux, utilisateur non root, parle seulement à l'API |
 | shield-telegram | 172.20.0.160 | bot Telegram (facultatif) | aucune capacité Linux, utilisateur non root, parle seulement à l'API et à Telegram |
+| shield-vitrine | 172.20.0.180 | site pour le jury et page du QR code (facultatif) | aucune capacité Linux, utilisateur non root |
+| shield-tunnel | réseau `jury` | adresse publique Cloudflare (facultatif) | aucune capacité Linux, une seule destination : la vitrine |
 
 ## Démarrer
 
@@ -73,6 +77,26 @@ reste sur http://localhost:8000/docs.
 puis par le site (l'intranet d'une école fictive). Quand une panne est injectée, recharger la
 page avec F5 : elle ne s'ouvre plus, ou très lentement. Une fois la correction validée, la page
 d'erreur réessaie toute seule et le site revient.
+
+## Faire voir la panne sur le téléphone du jury
+
+Facultatif. SHIELD doit déjà tourner. Double-cliquer sur `scripts\jury-ouvrir.cmd`, ou :
+
+```powershell
+.\scripts\jury-ouvrir.cmd     # met le site en ligne, puis affiche le QR code (une minute environ)
+.\scripts\jury-couper.cmd     # retire le site d'Internet
+```
+
+Le QR code s'affiche sur http://localhost:8088, à projeter. Chaque visite passe par le DNS du
+labo puis par le site : une panne se voit sur les téléphones en 10 secondes environ, et le site
+revient seul après la réparation, sans toucher à la page.
+
+- Le tunnel Cloudflare est gratuit et sans compte. L'adresse change à chaque ouverture.
+- Seules les pages du site sont publiques, en lecture seule. Les paramètres et les en-têtes des
+  visiteurs sont retirés : ils ne peuvent rien écrire dans les journaux que lit l'agent.
+- Il faut Internet. Sans lui, http://localhost:8080 continue de marcher sur ce PC.
+- Couper après la démonstration, et avant un `docker compose down`. En cas d'oubli, la vitrine
+  s'arrête seule au bout de 4 heures.
 
 ## SHIELD Console
 
@@ -344,7 +368,7 @@ curl http://localhost:8000/incidents/1/rapport > data/rapport-1.md
 
 ## Avant la démonstration
 
-- Faire un `docker compose build` avec Internet la veille : les images restent en cache.
+- Faire un `docker compose --profile jury build` avec Internet la veille : les images restent en cache.
 - Lancer `bash scripts/e2e.sh` sur la machine de démo, en particulier sous Windows.
 - Garder `SHIELD_LLM=simulation` prêt en secours si la connexion tombe ou si la limite
   gratuite de Groq est atteinte.

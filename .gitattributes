@@ -3,3 +3,5 @@
 * text=auto eol=lf
 *.pdf binary
 *.png binary
+# Scripts Windows
+*.cmd text eol=crlf

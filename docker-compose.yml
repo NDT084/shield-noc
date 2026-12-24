@@ -9,6 +9,7 @@ networks:
       config:
         - subnet: 172.20.0.0/24
           gateway: 172.20.0.1
+  jury:          # entre le tunnel et la vitrine
 
 volumes:
   lab-logs:      # logs partagés des cibles (lus en lecture seule par l'agent)
@@ -154,3 +155,34 @@ services:
         ipv4_address: 172.20.0.160
     depends_on:
       - agent-api
+
+  # --- Accès du jury (facultatif, profil « jury ») ------------------------------
+  # Met en ligne le site seul, pour le voir sur un téléphone. Ne démarre jamais avec
+  # « docker compose up » : ouvrir avec scripts/jury-ouvrir.cmd, couper avec scripts/jury-couper.cmd.
+  vitrine:
+    profiles: [jury]
+    build: ./targets/vitrine
+    container_name: shield-vitrine
+    hostname: vitrine
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:8088:8088"   # page du QR code, visible sur ce PC seulement
+    networks:
+      jury:
+      labnet:
+        ipv4_address: 172.20.0.180
+
+  # Tunnel gratuit Cloudflare, sans compte. Il n'a qu'une destination, la vitrine : un visiteur
+  # ne peut donc atteindre ni l'agent, ni la console, ni l'injecteur.
+  tunnel:
+    profiles: [jury]
+    image: cloudflare/cloudflared:2026.12.2
+    container_name: shield-tunnel
+    command: tunnel --no-autoupdate --metrics 0.0.0.0:2000 --url http://vitrine:8080
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      jury:
