@@ -18,6 +18,6 @@ Streamlit), `rapport_pdf.py` (rapport PDF, avec fpdf2), `phrases.py` (l'incident
 
 ```bash
 pip install -r requirements-dev.txt
-pytest                  # 63 tests, sans réseau
+pytest                  # 64 tests, sans réseau
 streamlit run app.py
 ```

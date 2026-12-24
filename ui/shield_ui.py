@@ -384,7 +384,9 @@ def verification_complete(inc: dict | None) -> bool:
 
 def etat_voyants(inc: dict | None) -> dict[str, dict[str, tuple[str, str]]]:
     """(état, texte) de chaque voyant, déduit des seuls résultats d'outils de l'incident."""
-    v = {h: {nom: ("inconnu", "à tester") for nom in noms} for h, noms in VOYANTS.items()}
+    # Enquête finie : ce qui n'a pas été testé ne le sera plus
+    vide = "à tester" if not inc or inc.get("statut", "en_cours") == "en_cours" else "non testé"
+    v = {h: {nom: ("inconnu", vide) for nom in noms} for h, noms in VOYANTS.items()}
 
     def noter(hote: str | None, nom: str, etat: str, texte: str) -> None:
         if hote in v and _GRAVITE[etat] > _GRAVITE[v[hote][nom][0]]:
@@ -413,7 +415,10 @@ def etat_voyants(inc: dict | None) -> dict[str, dict[str, tuple[str, str]]]:
                 etat = p.get("etat")
                 if etat == "hote_injoignable":
                     noter(hote, "machine", "panne", "ne répond pas")
-                elif p.get("port") != _PORT_UTILE.get(hote or ""):
+                    continue
+                if etat in ("ouvert", "ferme"):   # elle a répondu, même pour dire non
+                    noter(hote, "machine", "ok", "répond")
+                if p.get("port") != _PORT_UTILE.get(hote or ""):
                     continue   # un port sans intérêt fermé n'est pas une panne
                 elif etat == "ouvert":
                     noter(hote, "service", "ok", "ouvert" if hote == "target-web" else "répond")
@@ -425,8 +430,13 @@ def etat_voyants(inc: dict | None) -> dict[str, dict[str, tuple[str, str]]]:
         elif a.get("outil") == "dns_lookup":
             adresses = [r.get("valeur") for r in res.get("reponses") or [] if isinstance(r, dict)]
             duree = _DUREE_DIG.search(res.get("sortie_brute") or "")
+            # Une réponse, même un refus, prouve que la machine est allumée ; sa durée juge la liaison
+            if res.get("statut") or "refus" in (res.get("erreur") or ""):
+                noter("target-dns", "machine", "ok", "répond")
             if duree and int(duree[1]) > LENTEUR_MS:
                 noter("target-dns", "liaison", "lent", "ralentie")
+            elif duree:
+                noter("target-dns", "liaison", "ok", "normale")
             if res.get("verdict") == "ok":
                 if res.get("domaine") == SITE and adresses and IP_SITE not in adresses:
                     noter("target-dns", "service", "panne", "mauvaise adresse")

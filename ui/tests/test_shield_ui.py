@@ -208,6 +208,26 @@ def test_un_voyant_par_type_de_panne():
                  "liaison": ("lent", "301 ms, perte 20 %")}
 
 
+def test_une_reponse_dns_prouve_la_machine_et_la_liaison():
+    def dns(ms, **k):
+        return _appel("dns_lookup", domaine="web.lab.local", sortie_brute=f";; Query time: {ms} msec",
+                      **{"statut": "NOERROR", "verdict": "ok", "reponses": [{"valeur": "172.20.0.10"}], **k})
+    assert _voyants("target-dns", dns(4)) == {
+        "machine": ("ok", "répond"), "service": ("ok", "répond"), "liaison": ("ok", "normale")}
+    assert _voyants("target-dns", dns(301))["liaison"] == ("lent", "ralentie")
+    # Un ping qui voit des pertes l'emporte sur une réponse DNS rapide
+    assert _voyants("target-dns", dns(4), _appel("ping", ip="172.20.0.53", verdict="degrade",
+                                                 perte_pct=25))["liaison"][0] == "lent"
+    # Aucune réponse : rien n'est prouvé sur la machine
+    muet = _appel("dns_lookup", domaine="web.lab.local", statut=None, verdict="echec",
+                  erreur="aucune réponse du serveur DNS (délai dépassé)")
+    assert _voyants("target-dns", muet)["machine"] == ("inconnu", "à tester")
+    # Port fermé : la machine a répondu. Port filtré : on ne sait pas.
+    for etat, attendu in (("ferme", "ok"), ("filtre", "inconnu")):
+        scan = _appel("scan_ports", ip="172.20.0.53", ports=[{"port": 53, "etat": etat}])
+        assert _voyants("target-dns", scan)["machine"][0] == attendu
+
+
 def test_un_nom_inconnu_ailleurs_nest_pas_une_panne_dns():
     v = _voyants("target-dns", _appel("dns_lookup", domaine="autre.lab.local", statut="NXDOMAIN",
                                       verdict="echec"))
@@ -221,7 +241,7 @@ def test_voyants_apres_reparation():
     inc = incident_dns("resolu", "resolue")
     v = ui.etat_voyants(inc)
     assert v["target-dns"]["service"] == ("repare", "réparé")
-    assert v["target-dns"]["machine"] == ("inconnu", "à tester")   # jamais testée : la carte le dit
+    assert v["target-dns"]["liaison"] == ("inconnu", "non testé")   # jamais mesurée : la carte le dit
     inc["etapes"].append({"type": "verification", "contenu": "Vérification complète : ..."})
     v = ui.etat_voyants(inc)
     assert v["target-dns"] == {"machine": ("ok", "répond"), "service": ("repare", "réparé"),
