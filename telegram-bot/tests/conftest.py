@@ -43,6 +43,8 @@ class FausseApi:
         self.appels = []
         self.panne = False
         self.conflit = False
+        self.ia = None        # avis de l'IA ; None = IA indisponible
+        self.demandes_ia = []
 
     def _verifier(self):
         if self.panne:
@@ -77,6 +79,12 @@ class FausseApi:
         """Comme la vraie API : l'incident attend tant qu'une correction attend."""
         attend = any(c["statut"] == "en_attente" for c in inc["corrections"])
         return "attente_validation" if attend else final
+
+    async def comprendre(self, message):
+        self.demandes_ia.append(message)
+        if self.ia is None:
+            raise sb.ApiErreur("mode simulation : pas d'IA pour comprendre les messages", 503)
+        return self.ia
 
     async def alerter(self, message):
         self.appels.append(("alerter", message))

@@ -320,6 +320,12 @@ class ClientGroq:
                 self.sur_repli(model, secours, exc.repli)
             return self._appeler(secours, *args)
 
+    def completer(self, corps: dict) -> dict:
+        """Appel simple, sans outils ni modèle de secours."""
+        if not self.api_key:
+            raise ErreurGroq("GROQ_API_KEY est vide : mettre la clé dans .env.")
+        return self._poster("/chat/completions", corps)
+
     def _appeler(self, model: str, max_tokens: int, system: str, tools: list[dict],
                  messages: list[dict], reasoning_effort: str | None,
                  secours_dispo: bool = False) -> SimpleNamespace:

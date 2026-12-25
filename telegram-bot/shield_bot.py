@@ -14,13 +14,15 @@ import html
 import logging
 import os
 import re
-import unicodedata
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Mapping
 
 import httpx
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.error import BadRequest, TelegramError
+
+import comprendre as cp
 
 log = logging.getLogger("shield.telegram")
 
@@ -156,6 +158,9 @@ class ApiAgent:
     async def alerter(self, message: str) -> int:
         r = await self._requete("POST", "/alertes", json={"message": message, "source": "telegram"})
         return r["incident_id"]
+
+    async def comprendre(self, message: str) -> dict:
+        return await self._requete("POST", "/comprendre", timeout=12, json={"message": message})
 
     async def valider(self, correction_id: int, decide_par: str) -> dict:
         # Exécution par l'injecteur puis re-test : peut prendre plusieurs dizaines de secondes
@@ -510,21 +515,6 @@ HORS_SUJET = ("Je suis le bot SHIELD : je m'occupe seulement des pannes du site 
 DECRIRE = ("Bindal sa jafe-jafe fii, ci wolof wala ci français.\n"
            "Écris ton problème ici, en wolof ou en français.")
 
-# Mots qui annoncent un problème, sans accents. Simple tri local : aucun appel à l'IA, donc aucun
-# quota dépensé. Un mot oublié n'est pas grave, « Autre problème » accepte n'importe quel texte.
-_MOTS_PANNE = re.compile(
-    r"\b(?:pannes?|problemes?|bugs?|erreurs?|sites?|web|internet|reseaux?|connexions?|wi-?fi|dns"
-    r"|serveurs?|pages?|lente?s?|lenteurs?|ralenti\w*|bloque\w*|coupe\w*|injoignables?"
-    r"|inaccessibles?|introuvables?|(?:marche|fonctionne|repond|charge|ouvre|connecte)(?:nt)? (?:pas|plus)"
-    r"|sit|jafe|ubb\w*|yeex\w*|doxul|doxatul|menuma|menul)\b")
-
-
-def parle_d_une_panne(texte: str) -> bool:
-    sans_accents = "".join(c for c in unicodedata.normalize("NFD", texte.lower())
-                           if not unicodedata.combining(c))
-    return _MOTS_PANNE.search(" ".join(sans_accents.split())) is not None
-
-
 def clavier_problemes() -> InlineKeyboardMarkup:
     lignes = [[InlineKeyboardButton(libelle, callback_data=f"probleme:{cle}")]
               for cle, (libelle, _) in PROBLEMES.items()]
@@ -538,6 +528,137 @@ def clavier_signalement() -> InlineKeyboardMarkup:
         InlineKeyboardButton("🚨 Waaw / Oui, signaler", callback_data="signaler:oui"),
         InlineKeyboardButton("Déedéet / Non", callback_data="signaler:non"),
     ]])
+
+
+# --------------------------------------------------------------------------
+# Comprendre un message libre
+# --------------------------------------------------------------------------
+async def comprendre(api: ApiAgent, texte: str) -> cp.Compris:
+    """Règles locales, puis l'IA si elles hésitent, puis les mots-clés si l'IA est absente."""
+    avis = cp.comprendre(texte)
+    if avis.sur:
+        return avis
+    try:
+        ia = cp.lire_avis(await api.comprendre(texte[:LONGUEUR_ALERTE]))
+    except ApiErreur as exc:
+        log.info("Message trié sans l'IA : %s", exc)
+        ia = None
+    if ia is not None:
+        return ia
+    return cp.Compris(cp.SIGNALER if cp.parle_d_une_panne(texte) else cp.HORS_SUJET, avis.panne)
+
+
+def decrire_correction(c: dict) -> str:
+    port = f", port {c['port']}" if c.get("port") else ""
+    return f"{libelle_action(c.get('action', '?'))} sur {c.get('cible', '?')}{port}"
+
+
+async def en_attente(api: ApiAgent) -> list[tuple[dict, dict]]:
+    """Toutes les corrections qui attendent le technicien : (incident, correction)."""
+    trouvees = []
+    for resume in sorted(await api.incidents(20), key=lambda i: i["id"]):
+        if resume.get("statut") != "attente_validation":
+            continue
+        inc = await api.incident(resume["id"])
+        trouvees += [(inc, c) for c in corrections_en_attente(inc)]
+    return trouvees
+
+
+def clavier_recherche() -> InlineKeyboardMarkup:
+    """Mêmes actions que `clavier_signalement`, avec des mots courts : Telegram coupe les longs."""
+    return InlineKeyboardMarkup([[
+        InlineKeyboardButton("🔎 Oui, cherche", callback_data="signaler:oui"),
+        InlineKeyboardButton("Non", callback_data="signaler:non"),
+    ]])
+
+
+REPARATION_RECENTE_S = 600
+ENQUETE_RECENTE_S = 180   # au-delà, une enquête « en cours » a été coupée : elle ne bloque rien
+
+
+def _recent(date: str | None, secondes: int) -> bool:
+    try:
+        age = datetime.now(timezone.utc) - datetime.fromisoformat(date or "")
+    except (TypeError, ValueError):
+        return False
+    return age.total_seconds() < secondes
+
+
+async def vient_d_etre_reparee(api: ApiAgent, incidents: list[dict],
+                               panne: str | None) -> tuple[dict, dict] | None:
+    """Dernière réparation réussie, si elle date de quelques minutes et concerne cette panne."""
+    for resume in incidents:
+        if resume.get("statut") != "resolu":
+            continue
+        inc = await api.incident(resume["id"])
+        for c in reversed(inc.get("corrections") or []):
+            if (c.get("statut") == "resolue" and _recent(c.get("decide_le"), REPARATION_RECENTE_S)
+                    and (panne is None or panne in cp.familles(c))):
+                return inc, c
+    return None
+
+
+def clavier_choix(attente: list[tuple[dict, dict]]) -> InlineKeyboardMarkup:
+    lignes = [[InlineKeyboardButton(f"n° {inc['id']} · {_court(decrire_correction(c), 45)}",
+                                    callback_data=f"corriger:{c['id']}")] for inc, c in attente[-8:]]
+    return InlineKeyboardMarkup(lignes + [[InlineKeyboardButton("Aucune",
+                                                                callback_data="corriger:non")]])
+
+
+@dataclass
+class Reponse:
+    texte: str
+    boutons: InlineKeyboardMarkup | None = None
+    brouillon: str | None = None   # alerte envoyée si la personne répond « Oui »
+
+
+def montrer_correction(inc: dict, c: dict) -> Reponse:
+    return Reponse(f"🔧 <b>Réparation demandée :</b> {_e(decrire_correction(c))}.\n"
+                   "Rien n'est exécuté sans ton clic sur Valider.\n\n" + texte_incident(inc, c),
+                   clavier(c["id"]))
+
+
+def _chercher(panne: str | None, debut: str) -> Reponse:
+    """Rien à valider : on propose de chercher la panne d'abord."""
+    if panne is None:
+        return Reponse(f"{debut}\n\nQuelle panne dois-je chercher ?", clavier_problemes())
+    libelle, alerte = PROBLEMES[panne]
+    return Reponse(f"{debut}\n\nJ'ai compris : <b>{_e(libelle)}</b>.\nJe lance la recherche ?",
+                   clavier_recherche(), alerte)
+
+
+async def repondre_reparation(api: ApiAgent, panne: str | None, technicien: bool) -> Reponse:
+    """« Corrige la panne du DNS » : dire laquelle, sans jamais réparer sans le clic Valider."""
+    if not technicien:
+        return _chercher(panne, "Seul le technicien peut lancer une réparation. "
+                                "Je peux chercher la panne et le prévenir.")
+    try:
+        attente = await en_attente(api)
+        derniers = await api.incidents(5)
+        en_cours = [i for i in derniers
+                    if i.get("statut") == "en_cours" and _recent(i.get("cree_le"), ENQUETE_RECENTE_S)]
+        reparee = None if attente or en_cours else await vient_d_etre_reparee(api, derniers, panne)
+    except ApiErreur as exc:
+        return Reponse(f"⚠️ {_e(exc)}")
+    choix = [(i, c) for i, c in attente if panne is None or panne in cp.familles(c)]
+    if len(choix) == 1:
+        return montrer_correction(*choix[0])
+    if choix:
+        return Reponse(f"🔧 {len(choix)} réparations attendent. <b>Laquelle ?</b>",
+                       clavier_choix(choix))
+    if attente:   # une autre panne que celle demandée
+        return Reponse(f"Aucune réparation prête pour « {_e(PROBLEMES[panne][0])} ».\n"
+                       "En attente en ce moment, <b>laquelle veux-tu voir ?</b>",
+                       clavier_choix(attente))
+    if en_cours:
+        return Reponse(f"🔎 L'enquête n° {_e(en_cours[0]['id'])} est en cours. "
+                       "Je t'enverrai la réparation à valider dès qu'elle est prête.")
+    if reparee:
+        inc, c = reparee
+        return _chercher(panne, f"✅ C'est déjà réparé (incident n° {_e(inc['id'])}) : "
+                                f"{_e(decrire_correction(c))}.\nSi le problème continue, "
+                                "je peux chercher à nouveau.")
+    return _chercher(panne, "Aucune réparation n'attend : je dois d'abord trouver la panne.")
 
 
 async def signaler(api: ApiAgent, suivi: Suivi, chat_id: int, message: str) -> str:
@@ -603,7 +724,12 @@ async def decider(bot: Any, api: ApiAgent, suivi: Suivi, chat_id: int, message_i
 
     Renvoie le court texte à afficher en notification dans Telegram.
     """
-    incident_id = suivi.messages.pop(correction_id, (None, None))[0]
+    ancien = suivi.messages.pop(correction_id, None)
+    incident_id = ancien[0] if ancien else None
+    if ancien and ancien[1] != message_id:
+        # Clic dans un message affiché à la demande (« corrige le DNS ») : le message d'origine
+        # garde encore ses boutons, `verifier` y écrira le résultat.
+        suivi.messages[correction_id] = ancien
     if incident_id is None:
         incident_id = suivi.incidents_des_corrections.get(correction_id)
     if action == "valider":
@@ -639,7 +765,7 @@ async def decider(bot: Any, api: ApiAgent, suivi: Suivi, chat_id: int, message_i
         texte += "\n\n" + texte_decision(c, inc)
     # Si la correction attend toujours (API injoignable), on remet les boutons
     encore = c is not None and c.get("statut") == "en_attente"
-    if encore and incident_id is not None:
+    if encore and incident_id is not None and correction_id not in suivi.messages:
         suivi.messages[correction_id] = (incident_id, message_id)
     await editer(bot, chat_id, message_id, texte, clavier(correction_id) if encore else None)
     return notification

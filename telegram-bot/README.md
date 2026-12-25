@@ -9,4 +9,6 @@ du README principal.
   Testable sans réseau.
 - `bot.py` : commandes `/start` (donne l'identifiant du chat), `/etat` et `/panne <message>`, liste de
   problèmes à choisir, message libre avec confirmation, boutons, interrogation de l'API toutes les `TELEGRAM_INTERVALLE_S` secondes.
-- `tests/` : 98 tests avec une fausse API et un faux Telegram (`pytest`).
+- `comprendre.py` : classe un message libre (réparer, signaler, hors sujet) et reconnaît la panne ;
+  l'agent (`POST /comprendre`) est interrogé seulement si ces règles hésitent.
+- `tests/` : 173 tests avec une fausse API et un faux Telegram (`pytest`).

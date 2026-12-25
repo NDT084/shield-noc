@@ -21,6 +21,7 @@ from telegram.error import InvalidToken
 from telegram.ext import (Application, ApplicationBuilder, CallbackQueryHandler, CommandHandler,
                           ContextTypes, MessageHandler, filters)
 
+import comprendre as cp
 import shield_bot as sb
 
 log = logging.getLogger("shield.telegram")
@@ -80,7 +81,7 @@ async def cmd_panne(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
 
 
 async def message_libre(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Texte libre : confirmation si le message parle d'une panne, sinon la liste des problèmes."""
+    """Texte libre : réparation demandée, panne à signaler, ou hors sujet (liste des problèmes)."""
     config: sb.Config = context.bot_data["config"]
     chat, message = update.effective_chat, update.effective_message
     if chat is None or message is None or not message.text:
@@ -91,10 +92,20 @@ async def message_libre(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     suivi: sb.Suivi = context.bot_data["suivi"]
     decrit = chat.id in suivi.a_decrire
     suivi.a_decrire.discard(chat.id)
-    if not decrit and not sb.parle_d_une_panne(message.text):
+    compris = None if decrit else await sb.comprendre(context.bot_data["api"], message.text)
+    if compris and compris.intention == cp.HORS_SUJET:
         await message.reply_text(sb.HORS_SUJET, reply_markup=sb.clavier_problemes())
         return
-    envoye = await message.reply_text("Ndax jafe-jafe la ?\nEst-ce une panne à signaler ?",
+    if compris and compris.intention == cp.CORRIGER:
+        r = await sb.repondre_reparation(context.bot_data["api"], compris.panne,
+                                         chat.id == config.chat_id)
+        envoye = await message.reply_text(r.texte, parse_mode="HTML", reply_markup=r.boutons)
+        if r.brouillon:
+            suivi.brouillons[(chat.id, envoye.message_id)] = r.brouillon
+        return
+    debut = f"J'ai compris : {sb.PROBLEMES[compris.panne][0]}\n\n" \
+        if compris and compris.panne else ""
+    envoye = await message.reply_text(debut + "Ndax jafe-jafe la ?\nEst-ce une panne à signaler ?",
                                       reply_markup=sb.clavier_signalement())
     suivi.brouillons[(chat.id, envoye.message_id)] = message.text
 
@@ -142,6 +153,30 @@ async def bouton_signaler(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     else:
         reponse = await sb.signaler(context.bot_data["api"], suivi, chat_id, texte)
     await sb.editer(context.bot, chat_id, message_id, reponse)
+
+
+async def bouton_corriger(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """« Laquelle ? » : montre la réparation choisie avec ses boutons Valider et Refuser."""
+    query = update.callback_query
+    if query is None or query.message is None:
+        return
+    config: sb.Config = context.bot_data["config"]
+    chat_id, message_id = query.message.chat.id, query.message.message_id
+    if config.chat_id is None or chat_id != config.chat_id:
+        await query.answer("Seul le technicien peut choisir une réparation.", show_alert=True)
+        return
+    await query.answer()
+    choix = (query.data or "").partition(":")[2]
+    if choix == "non":
+        r = sb.Reponse("D'accord, je ne répare rien.")
+    else:
+        try:
+            attente = await sb.en_attente(context.bot_data["api"])
+            r = next((sb.montrer_correction(i, c) for i, c in attente if c["id"] == int(choix)),
+                     sb.Reponse("Cette réparation n'attend plus : elle a déjà été traitée."))
+        except sb.ApiErreur as exc:
+            r = sb.Reponse(f"⚠️ {sb._e(exc)}")
+    await sb.editer(context.bot, chat_id, message_id, r.texte, r.boutons)
 
 
 async def bouton(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -216,6 +251,7 @@ def construire_application(config: sb.Config) -> Application:
     app.add_handler(CommandHandler("panne", cmd_panne))
     app.add_handler(CallbackQueryHandler(bouton_signaler, pattern=r"^signaler:(oui|non)$"))
     app.add_handler(CallbackQueryHandler(bouton_probleme, pattern=r"^probleme:[a-z]+$"))
+    app.add_handler(CallbackQueryHandler(bouton_corriger, pattern=r"^corriger:(non|\d{1,9})$"))
     app.add_handler(CallbackQueryHandler(bouton))
     # Texte libre en privé seulement : dans un groupe, les discussions ne sont pas des alertes
     app.add_handler(MessageHandler(

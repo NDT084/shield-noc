@@ -174,10 +174,22 @@ les 5 secondes (`TELEGRAM_INTERVALLE_S` dans `.env` pour changer).
 
 Un employé choisit son problème dans une liste (`/start` ou `/panne`), ou l'écrit, par exemple
 « Sit bi ubbikuwul » ou « le site ne s'ouvre plus », puis confirme avec le bouton. Si le message ne
-parle pas d'une panne, le bot dit qu'il ne traite que les pannes et montre la liste. Ce tri se fait
-par mots-clés, sans appel à l'IA ; « Autre problème » accepte n'importe quelle description. L'agent enquête, le technicien reçoit la cause en français
+parle pas d'une panne, le bot dit qu'il ne traite que les pannes et montre la liste. « Autre
+problème » accepte n'importe quelle description. L'agent enquête, le technicien reçoit la cause en français
 avec les boutons, et l'employé reçoit une réponse simple en wolof et en français.
 `/panne <message>` envoie l'alerte sans confirmation.
+
+Le technicien peut aussi demander une réparation, par exemple « corrige la panne du DNS » :
+
+- la réparation correspondante attend : le bot la montre avec les boutons Valider et Refuser ;
+- plusieurs attendent et le message ne dit pas laquelle : il demande « Laquelle ? » ;
+- aucune n'attend : il propose de chercher la panne d'abord.
+
+Le bot comprend les phrases claires avec ses propres règles (`telegram-bot/comprendre.py`). Pour les
+autres (« le site est très beau »), il demande à un petit modèle gratuit, `openai/gpt-oss-20b`,
+séparé de celui des enquêtes et limité à 60 messages par jour. Ce modèle classe la phrase, il ne
+peut rien exécuter. S'il est indisponible, un tri par mots-clés prend le relais. Réglages facultatifs
+dans `.env` : `SHIELD_GROQ_MODEL_BOT` et `SHIELD_COMPRENDRE_PAR_JOUR`.
 
 - Peuvent signaler : le chat du technicien et ceux de `TELEGRAM_CHATS_EMPLOYES` dans `.env`.
   Un employé peut signaler, jamais valider.
@@ -349,7 +361,7 @@ docker compose exec ui pytest
 docker compose run --rm telegram pytest
 ```
 
-201 tests : validation des arguments, refus d'une correction sans test qui montre la panne, refus des cibles hors labo, analyse des sorties de
+218 tests : validation des arguments, refus d'une correction sans test qui montre la panne, refus des cibles hors labo, analyse des sorties de
 ping et dig, lecture des logs, boucle complète sur les 4 pannes avec le moteur simulé,
 API (alerte, validation, double validation refusée, refus, rapport), et fournisseur Groq
 sans réseau (choix du moteur, traduction des messages et des outils, attente sur 429,
@@ -357,7 +369,7 @@ repli sur le modèle de secours,
 erreurs en français, boucle complète avec un faux Groq).
 Côté console, 65 tests : rapport PDF et son vocabulaire simple, étapes du parcours, carte du labo, lecture du diagnostic, chronologie des outils, messages d'erreur de
 l'API, et la page elle-même avec une fausse API (affichage, Valider, Envoyer l'alerte).
-Côté bot Telegram, 98 tests sans réseau, avec une fausse API et un faux Telegram : message
+Côté bot Telegram, 173 tests sans réseau, avec une fausse API et un faux Telegram : message
 d'incident, boutons, pas de doublon, valider, refuser, double clic, clic d'un autre chat
 refusé, API injoignable, `/start`, démarrage sans jeton, jeton masqué dans les logs.
 

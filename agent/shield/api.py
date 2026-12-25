@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from . import __version__
 from .agent import diagnostiquer
+from .comprendre import Indisponible, classer
 from .config import get_settings
 from .corrections import CorrectionRefusee, refuser, valider
 from .db import Database
@@ -31,6 +32,10 @@ class Alerte(BaseModel):
     message: str = Field(min_length=3, max_length=2000,
                          examples=["Le site web.lab.local ne répond plus"])
     source: Literal["utilisateur", "api", "telegram"] = "api"
+
+
+class MessageLibre(BaseModel):
+    message: str = Field(min_length=1, max_length=500, examples=["Corrige la panne du DNS"])
 
 
 class Decision(BaseModel):
@@ -69,6 +74,15 @@ def recevoir_alerte(alerte: Alerte, taches: BackgroundTasks, attendre: bool = Fa
         return diagnostiquer(incident_id, db)
     taches.add_task(diagnostiquer, incident_id, db)
     return {"incident_id": incident_id, "statut": "en_cours"}
+
+
+@app.post("/comprendre")
+def comprendre_message(demande: MessageLibre):
+    """Classe un message du bot (corriger, signaler, hors_sujet). Ne lance et ne répare rien."""
+    try:
+        return classer(demande.message, get_settings())
+    except Indisponible as exc:
+        raise HTTPException(503, str(exc)) from None
 
 
 @app.get("/incidents")
