@@ -5,7 +5,7 @@ Agent IA de diagnostic réseau du hackathon ISI 2026 (équipe Agentic Squad).
 en lecture seule, propose une correction, et n'agit qu'après la validation d'un humain.
 
 Le dépôt contient le labo Docker, l'injecteur des 4 pannes, l'agent (API FastAPI,
-boucle de tool calling, 5 outils + `proposer_correction`, journal SQLite, rapport Markdown)
+boucle de tool calling, 5 outils + `proposer_correction`, journal SQLite, rapport Markdown),
 la console Streamlit (`ui/`) et le bot Telegram (`telegram-bot/`).
 
 ## En images
@@ -18,8 +18,8 @@ la console Streamlit (`ui/`) et le bot Telegram (`telegram-bot/`).
 
 ![Console SHIELD : panne DNS résolue](docs/captures/console-2-panne-resolue.png)
 
-Incident n° 44, vraie panne DNS du labo, 18 décembre 2026. La première image réaffiche
-les données de l'incident telles qu'elles étaient avant la validation.
+Incident n° 44, vraie panne DNS du labo, 18 décembre 2026. Ses données sont réaffichées dans la
+console actuelle ; la première image les montre telles qu'elles étaient avant la validation.
 
 ## Arborescence
 
@@ -38,7 +38,7 @@ shield-noc/
 ├── ui/                  SHIELD Console (Streamlit), http://localhost:8501
 ├── telegram-bot/        bot Telegram : incidents avec boutons Valider et Refuser
 ├── docs/captures/         captures de la console
-├── tests/                 jeu de 15 à 20 cas (rédigé à part)
+├── tests/                 jeu de 18 cas (cas.yaml) et mesures (mesures.csv)
 └── data/                  exports SQLite et rapports
 ```
 
@@ -135,6 +135,9 @@ cd ui
 pip install -r requirements.txt
 streamlit run app.py          # SHIELD_API_URL=http://localhost:8000 par défaut
 ```
+
+Hors Docker, le rapport PDF et ses tests ont besoin de la police DejaVu : indiquer son dossier dans
+`SHIELD_POLICES`. Dans le conteneur, elle est déjà installée.
 
 ## Bot Telegram
 
@@ -292,7 +295,8 @@ hébergé par Groq, reçoit de bons outils réseau. Le PC n'a pas besoin de cart
   haut avec les vrais outils. Il sert aux tests sans clé, à la démo de secours si Internet
   lâche, et de point de comparaison pour les mesures.
 - `SHIELD_TIME_BUDGET_S` (60 s) et `SHIELD_MAX_TOOL_CALLS` (15) plafonnent l'enquête.
-  `SHIELD_EFFORT` règle l'effort de raisonnement (`low`, `medium` ou `high`).
+  `SHIELD_EFFORT` règle l'effort de raisonnement (`low`, `medium` ou `high`) : avec Docker, il
+  est fixé à `medium` dans `docker-compose.yml`, et la valeur de `.env` est ignorée.
 
 ### Limites de l'offre gratuite de Groq
 
