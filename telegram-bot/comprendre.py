@@ -97,6 +97,35 @@ def quelle_panne(texte: str) -> str | None:
     return trouvees[0] if len(trouvees) == 1 else None
 
 
+# Redire le message en français simple, quand il ne nomme aucune panne de la liste
+_SUJETS_CLAIRS = (
+    ("le site", _mots(r"sites?|sit")), ("la page", _mots(r"pages?")),
+    ("la connexion", _mots(r"internet|connexions?|wi ?fi")), ("le réseau", _mots(r"reseaux?")),
+)
+_SYMPTOMES_CLAIRS = (
+    ("ne s'ouvre pas", _mots(
+        r"ubbikuwul|ouvre(?:nt)? (?:pas|plus)"
+        r"|(?:arrive|peux|peut|arrivons|pouvons)(?:nt)? (?:\w+ )?(?:pas|plus) (?:\w+ ){0,3}?ouvrir")),
+    ("ne marche pas", _mots(r"doxul|doxatul|(?:marche|fonctionne)(?:nt)? (?:pas|plus)"
+                            r"|rien ne (?:marche|fonctionne)")),
+)
+_PROBLEME = _mots(r"jafe|pannes?|problemes?")
+_PAS_DE_PROBLEME = _mots(r"(?:pas|plus|aucune?|sans|zero) (?:de |d )?(?:pannes?|problemes?|jafe)")
+
+
+def en_clair(texte: str) -> str | None:
+    """« Sit bi ubbikuwul » -> « le site ne s'ouvre pas ». None si rien n'est assez clair :
+    le bot ne prétend jamais avoir compris ce qu'il n'a pas reconnu."""
+    t = simplifier(texte)
+    symptomes = [phrase for phrase, motif in _SYMPTOMES_CLAIRS if motif.search(t)]
+    if len(symptomes) == 1:
+        sujets = [nom for nom, motif in _SUJETS_CLAIRS if motif.search(t)]
+        return f"{sujets[0] if len(sujets) == 1 else 'quelque chose'} {symptomes[0]}"
+    if not symptomes and _PROBLEME.search(t) and not _PAS_DE_PROBLEME.search(t):
+        return "il y a un problème"
+    return None
+
+
 def comprendre(texte: str) -> Compris:
     """Avis des règles locales, sans IA."""
     t = simplifier(texte)

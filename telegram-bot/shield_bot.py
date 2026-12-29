@@ -525,7 +525,7 @@ def clavier_problemes() -> InlineKeyboardMarkup:
 
 def clavier_signalement() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup([[
-        InlineKeyboardButton("🚨 Waaw / Oui, signaler", callback_data="signaler:oui"),
+        InlineKeyboardButton("🚨 Waaw / Oui", callback_data="signaler:oui"),
         InlineKeyboardButton("Déedéet / Non", callback_data="signaler:non"),
     ]])
 

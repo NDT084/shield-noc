@@ -231,3 +231,20 @@ def test_bouton_corriger_branche():
     app = appli.construire_application(sb.Config(token="1:x", chat_id=TECH))
     motifs = [h.pattern.pattern for h in app.handlers[0] if getattr(h, "pattern", None)]
     assert any(m.startswith("^corriger") for m in motifs)
+
+
+@pytest.mark.parametrize("texte, attendu", [
+    ("Sit bi ubbikuwul", "le site ne s'ouvre pas"),
+    ("le site ne s'ouvre plus", "le site ne s'ouvre pas"),
+    ("je n'arrive pas à ouvrir le site", "le site ne s'ouvre pas"),
+    ("Sit bi doxul", "le site ne marche pas"),
+    ("le wifi ne marche plus", "la connexion ne marche pas"),
+    ("ça ne marche pas", "quelque chose ne marche pas"),
+    ("rien ne fonctionne  plus", "quelque chose ne marche pas"),
+    ("Internet marche mais le site ne s'ouvre pas", "quelque chose ne s'ouvre pas"),
+    ("am na jafe-jafe", "il y a un problème"),
+    ("aucun problème", None), ("pas de panne", None),
+    ("Sit bi ubbiku na", None), ("le site est très beau", None), ("mon écran est noir", None),
+])
+def test_redit_le_message_en_clair(texte, attendu):
+    assert cp.en_clair(texte) == attendu

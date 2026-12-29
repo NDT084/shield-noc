@@ -103,8 +103,9 @@ async def message_libre(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         if r.brouillon:
             suivi.brouillons[(chat.id, envoye.message_id)] = r.brouillon
         return
-    debut = f"J'ai compris : {sb.PROBLEMES[compris.panne][0]}\n\n" \
-        if compris and compris.panne else ""
+    clair = sb.PROBLEMES[compris.panne][0] if compris and compris.panne \
+        else cp.en_clair(message.text)
+    debut = f"J'ai compris : {clair}\n\n" if clair else ""
     envoye = await message.reply_text(debut + "Ndax jafe-jafe la ?\nEst-ce une panne à signaler ?",
                                       reply_markup=sb.clavier_signalement())
     suivi.brouillons[(chat.id, envoye.message_id)] = message.text

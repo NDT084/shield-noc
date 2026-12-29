@@ -11,4 +11,4 @@ du README principal.
   problèmes à choisir, message libre avec confirmation, boutons, interrogation de l'API toutes les `TELEGRAM_INTERVALLE_S` secondes.
 - `comprendre.py` : classe un message libre (réparer, signaler, hors sujet) et reconnaît la panne ;
   l'agent (`POST /comprendre`) est interrogé seulement si ces règles hésitent.
-- `tests/` : 173 tests avec une fausse API et un faux Telegram (`pytest`).
+- `tests/` : 187 tests avec une fausse API et un faux Telegram (`pytest`).
