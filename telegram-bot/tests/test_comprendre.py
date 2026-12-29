@@ -70,19 +70,28 @@ def test_les_regles_hesitent(texte):
 # --- L'IA tranche les phrases douteuses --------------------------------------
 @pytest.mark.parametrize("ia, attendu", [
     ({"intention": "hors_sujet", "panne": None}, "seulement des pannes"),
-    ({"intention": "signaler", "panne": "lent"}, "J'ai compris : 🐢 Le site est très lent"),
     ({"intention": "corriger", "panne": "adresse"}, "L'adresse du site est introuvable")])
 def test_avis_de_l_ia(ctx, ia, attendu):  # noqa: F811
     ctx.bot_data["api"].ia = ia
     assert attendu in ecrire(ctx, TECH, "Le site est très beau").reponses[0][0]
-    assert ctx.bot_data["api"].appels == []   # classer ne lance rien
+    assert ctx.bot_data["api"].appels == []
+
+
+@pytest.mark.parametrize("panne, attendu", [("lent", "🐢 Le site est très lent"),
+                                            (None, "il y a un problème à vérifier")])
+def test_l_ia_reconnait_une_panne(ctx, panne, attendu):  # noqa: F811
+    ctx.bot_data["api"].ia = {"intention": "signaler", "panne": panne}
+    reponse, clavier = ecrire(ctx, TECH, "La page est toute bizarre").reponses[0]
+    assert f"J'ai compris : <b>{attendu}</b>" in reponse and clavier is None
+    assert ctx.bot_data["api"].appels == [("alerter", "La page est toute bizarre")]
 
 
 @pytest.mark.parametrize("ia", [None, {}, [], "corriger", {"intention": "valider", "panne": None},
                                 {"intention": None}])
 def test_sans_ia_ou_avis_illisible_le_tri_d_avant(ctx, ia):  # noqa: F811
     ctx.bot_data["api"].ia = ia
-    assert "Est-ce une panne" in ecrire(ctx, TECH, "Le site est très beau").reponses[0][0]
+    reponse, clavier = ecrire(ctx, TECH, "Le site est très beau").reponses[0]
+    assert "pas sûr" in reponse and "probleme:lent" in boutons(clavier)
     assert "seulement des pannes" in ecrire(ctx, TECH, "Qui a gagné le match ?").reponses[0][0]
 
 
@@ -248,3 +257,22 @@ def test_bouton_corriger_branche():
 ])
 def test_redit_le_message_en_clair(texte, attendu):
     assert cp.en_clair(texte) == attendu
+
+
+@pytest.mark.parametrize("texte", ["aucun problème", "pas de panne", "Il n'y a plus de problème",
+                                   "le site n'est plus en panne", "Amul jafe-jafe"])
+def test_tout_va_bien_ne_lance_rien(ctx, texte):  # noqa: F811
+    assert cp.comprendre(texte) == cp.Compris(cp.HORS_SUJET)
+    ecrire(ctx, EMPLOYE, texte)
+    assert ctx.bot_data["api"].appels == []
+
+
+@pytest.mark.parametrize("texte", ["C'est quoi une panne ?", "Tu connais les pannes ?",
+                                   "Quelles pannes sais-tu trouver ?", "Sit bi ubbiku na"])
+def test_question_ou_bonne_nouvelle_ne_lance_rien_sans_l_ia(ctx, texte):  # noqa: F811
+    assert "pas sûr" in ecrire(ctx, EMPLOYE, texte).reponses[0][0]
+    assert ctx.bot_data["api"].appels == []
+
+
+def test_pas_de_probleme_mais_un_vrai_symptome():
+    assert cp.comprendre("pas de problème de wifi mais le site est lent").intention == cp.SIGNALER

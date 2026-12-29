@@ -65,13 +65,13 @@ def test_liste_des_employes():
         sb.Config.depuis_env({"TELEGRAM_CHATS_EMPLOYES": "@moi"})
 
 
-def test_message_libre_attend_la_confirmation(ctx):
-    m = ecrire(ctx, EMPLOYE, WOLOF)
-    assert m.reponses[0][1] is not None and ctx.bot_data["api"].appels == []
-    cliquer(ctx, "signaler:oui", EMPLOYE)
-    assert ctx.bot_data["api"].appels == [("alerter", WOLOF)]
-    assert "jot nañu" in ctx.bot.editions[-1].texte and "bien reçu" in ctx.bot.editions[-1].texte
-    cliquer(ctx, "signaler:oui", EMPLOYE)   # double clic : pas de deuxième enquête
+def test_message_compris_lance_l_enquete_sans_confirmation(ctx):
+    reponse, clavier = ecrire(ctx, EMPLOYE, WOLOF).reponses[0]
+    assert ctx.bot_data["api"].appels == [("alerter", WOLOF)] and clavier is None
+    assert "J'ai compris : <b>le site ne s'ouvre pas</b>" in reponse
+    assert "jot nañu" in reponse and "bien reçu" in reponse
+    # Le même message envoyé deux fois : pas de deuxième enquête
+    assert "encore en cours" in ecrire(ctx, EMPLOYE, WOLOF).reponses[0][0]
     assert len(ctx.bot_data["api"].appels) == 1
 
 

@@ -383,7 +383,7 @@ class Suivi:
     signalements: dict[int, int] = field(default_factory=dict)
     # incidents dont l'employé sait déjà qu'ils attendent le technicien
     attente_dite: set[int] = field(default_factory=set)
-    # (chat_id, message_id) -> message libre qui attend « Oui, signaler »
+    # (chat_id, message_id) -> alerte qui attend « Oui, cherche »
     brouillons: dict[tuple[int, int], str] = field(default_factory=dict)
     # chats qui ont choisi « Autre problème » : leur prochain message est la description
     a_decrire: set[int] = field(default_factory=set)
@@ -512,6 +512,7 @@ PROBLEMES = {
 CHOISIR = "Choisis ton problème dans la liste :"
 HORS_SUJET = ("Je suis le bot SHIELD : je m'occupe seulement des pannes du site et du réseau.\n\n"
               "Si tu as un problème, choisis-le dans la liste :")
+PAS_SUR = "Je ne suis pas sûr d'avoir compris. Choisis ton problème dans la liste :"
 DECRIRE = ("Bindal sa jafe-jafe fii, ci wolof wala ci français.\n"
            "Écris ton problème ici, en wolof ou en français.")
 
@@ -521,13 +522,6 @@ def clavier_problemes() -> InlineKeyboardMarkup:
     lignes.append([InlineKeyboardButton("✍️ Autre problème", callback_data="probleme:autre")])
     lignes.append([InlineKeyboardButton("Aucun problème", callback_data="probleme:aucun")])
     return InlineKeyboardMarkup(lignes)
-
-
-def clavier_signalement() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([[
-        InlineKeyboardButton("🚨 Waaw / Oui", callback_data="signaler:oui"),
-        InlineKeyboardButton("Déedéet / Non", callback_data="signaler:non"),
-    ]])
 
 
 # --------------------------------------------------------------------------
@@ -545,7 +539,9 @@ async def comprendre(api: ApiAgent, texte: str) -> cp.Compris:
         ia = None
     if ia is not None:
         return ia
-    return cp.Compris(cp.SIGNALER if cp.parle_d_une_panne(texte) else cp.HORS_SUJET, avis.panne)
+    # Pas sûr : le bot montrera la liste au lieu de lancer une enquête pour rien
+    return cp.Compris(cp.SIGNALER if cp.parle_d_une_panne(texte) else cp.HORS_SUJET, avis.panne,
+                      sur=False)
 
 
 def decrire_correction(c: dict) -> str:
@@ -565,7 +561,7 @@ async def en_attente(api: ApiAgent) -> list[tuple[dict, dict]]:
 
 
 def clavier_recherche() -> InlineKeyboardMarkup:
-    """Mêmes actions que `clavier_signalement`, avec des mots courts : Telegram coupe les longs."""
+    """Des mots courts : Telegram coupe les longs."""
     return InlineKeyboardMarkup([[
         InlineKeyboardButton("🔎 Oui, cherche", callback_data="signaler:oui"),
         InlineKeyboardButton("Non", callback_data="signaler:non"),

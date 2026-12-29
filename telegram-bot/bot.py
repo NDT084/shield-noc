@@ -103,12 +103,14 @@ async def message_libre(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         if r.brouillon:
             suivi.brouillons[(chat.id, envoye.message_id)] = r.brouillon
         return
+    if compris and not compris.sur:
+        await message.reply_text(sb.PAS_SUR, reply_markup=sb.clavier_problemes())
+        return
+    # Compris, ou décrit après « Autre problème » : l'enquête part tout de suite
     clair = sb.PROBLEMES[compris.panne][0] if compris and compris.panne \
-        else cp.en_clair(message.text)
-    debut = f"J'ai compris : {clair}\n\n" if clair else ""
-    envoye = await message.reply_text(debut + "Ndax jafe-jafe la ?\nEst-ce une panne à signaler ?",
-                                      reply_markup=sb.clavier_signalement())
-    suivi.brouillons[(chat.id, envoye.message_id)] = message.text
+        else cp.en_clair(message.text) or "il y a un problème à vérifier"
+    recu = await sb.signaler(context.bot_data["api"], suivi, chat.id, message.text)
+    await message.reply_text(f"J'ai compris : <b>{clair}</b>\n\n{recu}", parse_mode="HTML")
 
 
 async def bouton_probleme(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

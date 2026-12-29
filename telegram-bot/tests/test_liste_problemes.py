@@ -6,7 +6,7 @@ import pytest
 
 import bot as appli
 import shield_bot as sb
-from tests.test_signalement import (EMPLOYE, INCONNU, TECH, WOLOF, Clic, Message, cliquer, ctx,  # noqa: F401
+from tests.test_signalement import (EMPLOYE, INCONNU, TECH, WOLOF, Clic, Message, ctx,  # noqa: F401
                                     ecrire, run)
 
 
@@ -24,7 +24,7 @@ def choisir(ctx, cle, chat_id=EMPLOYE):  # noqa: F811
                                    "Jërëjëf", "raconte une blague", "?", "🤣🤣", "visite", "parasite"])
 def test_hors_sujet_propose_la_liste(ctx, texte):  # noqa: F811
     reponse, clavier = ecrire(ctx, EMPLOYE, texte).reponses[0]
-    assert "seulement des pannes" in reponse and "Est-ce une panne" not in reponse
+    assert "seulement des pannes" in reponse and "J'ai compris" not in reponse
     assert boutons(clavier) == ["probleme:injoignable", "probleme:adresse", "probleme:charge",
                                 "probleme:lent", "probleme:autre", "probleme:aucun"]
     assert ctx.bot_data["api"].appels == [] and ctx.bot_data["suivi"].brouillons == {}
@@ -34,10 +34,10 @@ def test_hors_sujet_propose_la_liste(ctx, texte):  # noqa: F811
     "le site ne s'ouvre plus", "Problème DNS", "INTERNET est coupé", "le réseau est lent",
     "ça ne marche pas", "ça marche plus", "rien ne fonctionne  plus", "impossible, page blanche",
     WOLOF, "Sit bi ubbikuwul", "Sit bi dafa yeex", "am na jafe-jafe"])
-def test_vraie_panne_demande_confirmation(ctx, texte):  # noqa: F811
+def test_vraie_panne_lance_l_enquete(ctx, texte):  # noqa: F811
     reponse, clavier = ecrire(ctx, EMPLOYE, texte).reponses[0]
-    assert "Est-ce une panne" in reponse
-    assert boutons(clavier) == ["signaler:oui", "signaler:non"]
+    assert "J'ai compris : <b>" in reponse and "bien reçu" in reponse and clavier is None
+    assert ctx.bot_data["api"].appels == [("alerter", " ".join(texte.split()))]
 
 
 @pytest.mark.parametrize("cle", list(sb.PROBLEMES))
@@ -53,8 +53,7 @@ def test_choix_lance_l_enquete(ctx, cle, chat_id):  # noqa: F811
 def test_autre_probleme_accepte_tout_texte(ctx):  # noqa: F811
     choisir(ctx, "autre")
     assert "Écris ton problème" in ctx.bot.editions[-1].texte and ctx.bot_data["api"].appels == []
-    assert "Est-ce une panne" in ecrire(ctx, EMPLOYE, "mon écran est noir").reponses[0][0]
-    cliquer(ctx, "signaler:oui", EMPLOYE)
+    assert "bien reçu" in ecrire(ctx, EMPLOYE, "mon écran est noir").reponses[0][0]
     assert ctx.bot_data["api"].appels == [("alerter", "mon écran est noir")]
     # Une seule fois : le message suivant est de nouveau trié
     assert "seulement des pannes" in ecrire(ctx, EMPLOYE, "merci").reponses[0][0]

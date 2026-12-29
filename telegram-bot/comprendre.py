@@ -61,7 +61,7 @@ _SYMPTOME = _mots(
     r"|(?:arrive|peux|peut|arrivons|pouvons)(?:nt)? (?:\w+ )?(?:pas|plus) (?:\w+ ){0,3}?"
     r"(?:ouvrir|acceder|connecter|charger|afficher|voir le site|aller sur)"
     r"|rien ne (?:marche|fonctionne|repond|charge|ouvre|s affiche|s ouvre)"
-    r"|jafe|ubbikuwul|ubbiku\w*|yeex\w*|doxul|doxatul|tontuwul|menuma|menul")
+    r"|jafe|ubbikuw\w*|yeex\w*|doxul|doxatul|tontuwul|menuma|menul")
 
 # Quelle panne, de la plus précise à la plus vague
 _QUELLE = (
@@ -104,13 +104,19 @@ _SUJETS_CLAIRS = (
 )
 _SYMPTOMES_CLAIRS = (
     ("ne s'ouvre pas", _mots(
-        r"ubbikuwul|ouvre(?:nt)? (?:pas|plus)"
+        r"ubbikuw\w*|menu(?:ma|l|nu)\w* ubbi\w*|ouvre(?:nt)? (?:pas|plus)"
         r"|(?:arrive|peux|peut|arrivons|pouvons)(?:nt)? (?:\w+ )?(?:pas|plus) (?:\w+ ){0,3}?ouvrir")),
     ("ne marche pas", _mots(r"doxul|doxatul|(?:marche|fonctionne)(?:nt)? (?:pas|plus)"
                             r"|rien ne (?:marche|fonctionne)")),
 )
 _PROBLEME = _mots(r"jafe|pannes?|problemes?")
-_PAS_DE_PROBLEME = _mots(r"(?:pas|plus|aucune?|sans|zero) (?:de |d )?(?:pannes?|problemes?|jafe)")
+_PAS_DE_PROBLEME = _mots(
+    r"(?:pas|plus|aucune?|sans|zero) (?:de |d )?(?:pannes?|problemes?|bugs?|erreurs?|jafe(?: jafe)?)"
+    r"|amul (?:benn )?jafe(?: jafe)?"
+    r"|est (?:pas|plus) (?:en panne|lente?s?|bloque\w*|coupe\w*|injoignables?|inaccessibles?)")
+# « C'est quoi une panne ? » : une question, pas un signalement
+_QUESTION = re.compile(r"^(?:c est quoi|qu est ce que?|que (?:veut dire|signifie)|comment|combien"
+                       r"|quel(?:le)?s?|tu connais|explique\w*|parle moi)\b")
 
 
 def en_clair(texte: str) -> str | None:
@@ -139,8 +145,12 @@ def comprendre(texte: str) -> Compris:
         if panne or _SUJET.search(t) or _VAGUE.search(t) or len(mots) == 1:
             return Compris(CORRIGER, panne)
         return Compris(HORS_SUJET, sur=False)   # « répare ma voiture »
-    if _SYMPTOME.search(t):
-        return Compris(SIGNALER, panne)
+    # L'enquête part sans confirmation : « aucun problème » ne doit pas en lancer une
+    reste = _PAS_DE_PROBLEME.sub(" ", t)
+    if _SYMPTOME.search(reste):
+        return Compris(SIGNALER, panne, sur=_QUESTION.search(t) is None)
+    if reste != t:
+        return Compris(HORS_SUJET)
     if _SUJET.search(t):
         # « Le site est très beau » : bon sujet, mais aucun symptôme
         return Compris(SIGNALER, panne, sur=False)
