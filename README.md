@@ -83,7 +83,7 @@ d'erreur réessaie toute seule et le site revient.
 Facultatif. SHIELD doit déjà tourner. Double-cliquer sur `scripts\jury-ouvrir.cmd`, ou :
 
 ```powershell
-.\scripts\jury-ouvrir.cmd     # met le site en ligne, puis affiche le QR code (une minute environ)
+.\scripts\jury-ouvrir.cmd     # met le site en ligne, puis affiche le QR code (1 à 20 minutes)
 .\scripts\jury-couper.cmd     # retire le site d'Internet
 ```
 
